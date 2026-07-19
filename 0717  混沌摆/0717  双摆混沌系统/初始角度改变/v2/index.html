@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>10×10 双摆阵列</title>
+    <style>
+        :root {
+            --bg: #0a0c10;
+            --surface: #13151a;
+            --text: #e2e4e9;
+            --text-muted: #6b7080;
+            --accent: #60a5fa;
+            --accent-2: #f87171;
+            --border: #1f2230;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        html, body {
+            width: 100%; height: 100%; overflow: hidden;
+            background: var(--bg);
+            color: var(--text);
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+            touch-action: none;
+        }
+        #canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+        .controls {
+            position: fixed;
+            top: 10px; left: 10px;
+            z-index: 10;
+            background: rgba(19,21,26,0.92);
+            backdrop-filter: blur(12px);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 12px 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            max-width: 220px;
+        }
+        .controls h2 {
+            font-size: 12px;
+            font-weight: 600;
+            letter-spacing: 0.5px;
+            margin-bottom: 2px;
+        }
+        .row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .row label {
+            font-size: 11px;
+            color: var(--text-muted);
+            white-space: nowrap;
+            min-width: 48px;
+        }
+        .row .val {
+            font-size: 11px;
+            color: var(--accent);
+            font-family: monospace;
+            min-width: 36px;
+            text-align: right;
+        }
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            flex: 1;
+            height: 3px;
+            background: #2a2d3a;
+            border-radius: 2px;
+            outline: none;
+            cursor: pointer;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 12px; height: 12px;
+            background: var(--accent);
+            border-radius: 50%;
+            cursor: pointer;
+        }
+        .btns {
+            display: flex;
+            gap: 6px;
+            margin-top: 4px;
+        }
+        button {
+            flex: 1;
+            padding: 6px 10px;
+            border: none;
+            border-radius: 6px;
+            font-size: 11px;
+            font-weight: 600;
+            cursor: pointer;
+            font-family: inherit;
+        }
+        .btn-primary { background: var(--accent); color: #0a0c10; }
+        .btn-secondary { background: #2a2d3a; color: var(--text); }
+        .hint {
+            font-size: 10px;
+            color: var(--text-muted);
+            line-height: 1.4;
+        }
+        @media (max-width: 480px) {
+            .controls { max-width: 170px; padding: 10px 12px; }
+            .controls h2 { font-size: 11px; }
+            .row label { font-size: 10px; min-width: 40px; }
+            .row .val { font-size: 10px; }
+            button { font-size: 10px; padding: 5px 8px; }
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    <div class="controls">
+        <h2>10×10 双摆阵列</h2>
+        <div class="row">
+            <label>行差</label>
+            <input type="range" id="dRow" min="0" max="20" value="5" step="0.5">
+            <span class="val" id="vRow">0.5°</span>
+        </div>
+        <div class="row">
+            <label>列差</label>
+            <input type="range" id="dCol" min="0" max="20" value="5" step="0.5">
+            <span class="val" id="vCol">0.5°</span>
+        </div>
+        <div class="row">
+            <label>摆长</label>
+            <input type="range" id="len" min="0.3" max="1.5" value="0.7" step="0.05">
+            <span class="val" id="vLen">0.7</span>
+        </div>
+        <div class="row">
+            <label>质量</label>
+            <input type="range" id="mass" min="0.2" max="3" value="1" step="0.1">
+            <span class="val" id="vMass">1.0</span>
+        </div>
+        <div class="btns">
+            <button class="btn-primary" id="btnToggle">暂停</button>
+            <button class="btn-secondary" id="btnReset">重置</button>
+        </div>
+        <div class="hint">竖向相邻 θ₁ 相差一点，横向相邻 θ₂ 相差一点。微小的初始差异会导致完全不同的轨迹——这就是混沌。</div>
+    </div>
+
+    <script>
+    (() => {
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const ROWS = 10, COLS = 10;
+        const g = 9.8;
+        let L = 0.7, m = 1.0;
+        let dRowDeg = 0.5, dColDeg = 0.5;
+        let running = true;
+
+        class DoublePendulum {
+            constructor(t1, t2) {
+                this.t1 = t1;
+                this.t2 = t2;
+                this.w1 = 0;
+                this.w2 = 0;
+                this.initT1 = t1;
+                this.initT2 = t2;
+            }
+            reset() {
+                this.t1 = this.initT1;
+                this.t2 = this.initT2;
+                this.w1 = 0; this.w2 = 0;
+            }
+            derivatives(s) {
+                const [th1, th2, w1, w2] = s;
+                const d1 = 2 * m * L;
+                const d2 = m * L * Math.cos(th1 - th2);
+                const d3 = m * L * Math.cos(th1 - th2);
+                const d4 = m * L;
+                const f1 = -(m * L * w2 * w2 * Math.sin(th1 - th2)) - (2 * m) * g * Math.sin(th1);
+                const f2 = (m * L * w1 * w1 * Math.sin(th1 - th2)) - (m * g * Math.sin(th2));
+                const det = d1 * d4 - d2 * d3;
+                const a1 = (f1 * d4 - f2 * d2) / det;
+                const a2 = (d1 * f2 - d3 * f1) / det;
+                return [w1, w2, a1, a2];
+            }
+            step(dt) {
+                const s = [this.t1, this.t2, this.w1, this.w2];
+                const k1 = this.derivatives(s);
+                const k2 = this.derivatives(s.map((v, i) => v + k1[i] * dt / 2));
+                const k3 = this.derivatives(s.map((v, i) => v + k2[i] * dt / 2));
+                const k4 = this.derivatives(s.map((v, i) => v + k3[i] * dt));
+                const ns = s.map((v, i) => v + (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]) * dt / 6);
+                [this.t1, this.t2, this.w1, this.w2] = ns;
+            }
+        }
+
+        let pendulums = [];
+
+        function initPendulums() {
+            pendulums = [];
+            const base = Math.PI / 2;
+            const dRow = dRowDeg * Math.PI / 180;
+            const dCol = dColDeg * Math.PI / 180;
+            for (let r = 0; r < ROWS; r++) {
+                const row = [];
+                for (let c = 0; c < COLS; c++) {
+                    row.push(new DoublePendulum(base + r * dRow, base + c * dCol));
+                }
+                pendulums.push(row);
+            }
+        }
+
+        function resize() {
+            const dpr = window.devicePixelRatio || 1;
+            canvas.width = window.innerWidth * dpr;
+            canvas.height = window.innerHeight * dpr;
+            ctx.scale(dpr, dpr);
+            canvas.style.width = window.innerWidth + 'px';
+            canvas.style.height = window.innerHeight + 'px';
+        }
+
+        function draw() {
+            const W = window.innerWidth;
+            const H = window.innerHeight;
+            ctx.clearRect(0, 0, W, H);
+
+            const padX = 6;
+            const padY = 100;
+            const availW = W - padX * 2;
+            const availH = H - padY - 6;
+            const cellW = availW / COLS;
+            const cellH = availH / ROWS;
+
+            const scale = Math.min(cellW, cellH) * 0.28 / L;
+
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    const p = pendulums[r][c];
+                    const cx = padX + cellW * c + cellW / 2;
+                    const cy = padY + cellH * r + cellH * 0.12;
+
+                    const x1 = cx + L * scale * Math.sin(p.t1);
+                    const y1 = cy + L * scale * Math.cos(p.t1);
+                    const x2 = x1 + L * scale * Math.sin(p.t2);
+                    const y2 = y1 + L * scale * Math.cos(p.t2);
+
+                    ctx.strokeStyle = 'rgba(96,165,250,0.5)';
+                    ctx.lineWidth = 1;
+                    ctx.beginPath();
+                    ctx.moveTo(cx, cy);
+                    ctx.lineTo(x1, y1);
+                    ctx.stroke();
+
+                    ctx.strokeStyle = 'rgba(248,113,113,0.5)';
+                    ctx.beginPath();
+                    ctx.moveTo(x1, y1);
+                    ctx.lineTo(x2, y2);
+                    ctx.stroke();
+
+                    const r1 = Math.max(2, m * 1.5);
+                    const r2 = Math.max(2, m * 1.5);
+
+                    ctx.beginPath();
+                    ctx.arc(x1, y1, r1, 0, Math.PI * 2);
+                    ctx.fillStyle = '#60a5fa';
+                    ctx.fill();
+
+                    ctx.beginPath();
+                    ctx.arc(x2, y2, r2, 0, Math.PI * 2);
+                    ctx.fillStyle = '#f87171';
+                    ctx.fill();
+                }
+            }
+        }
+
+        function update() {
+            if (!running) return;
+            const dt = 0.015;
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    for (let i = 0; i < 2; i++) {
+                        pendulums[r][c].step(dt / 2);
+                    }
+                }
+            }
+        }
+
+        function loop() {
+            update();
+            draw();
+            requestAnimationFrame(loop);
+        }
+
+        const els = {
+            dRow: document.getElementById('dRow'),
+            dCol: document.getElementById('dCol'),
+            len: document.getElementById('len'),
+            mass: document.getElementById('mass'),
+            vRow: document.getElementById('vRow'),
+            vCol: document.getElementById('vCol'),
+            vLen: document.getElementById('vLen'),
+            vMass: document.getElementById('vMass'),
+            btnToggle: document.getElementById('btnToggle'),
+            btnReset: document.getElementById('btnReset'),
+        };
+
+        function readControls() {
+            dRowDeg = parseFloat(els.dRow.value);
+            dColDeg = parseFloat(els.dCol.value);
+            L = parseFloat(els.len.value);
+            m = parseFloat(els.mass.value);
+            els.vRow.textContent = dRowDeg.toFixed(1) + '°';
+            els.vCol.textContent = dColDeg.toFixed(1) + '°';
+            els.vLen.textContent = L.toFixed(2);
+            els.vMass.textContent = m.toFixed(1);
+        }
+
+        els.dRow.addEventListener('input', () => { readControls(); initPendulums(); });
+        els.dCol.addEventListener('input', () => { readControls(); initPendulums(); });
+        els.len.addEventListener('input', () => { readControls(); });
+        els.mass.addEventListener('input', () => { readControls(); });
+
+        els.btnToggle.addEventListener('click', () => {
+            running = !running;
+            els.btnToggle.textContent = running ? '暂停' : '继续';
+        });
+
+        els.btnReset.addEventListener('click', () => {
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    pendulums[r][c].reset();
+                }
+            }
+        });
+
+        window.addEventListener('resize', () => { resize(); draw(); });
+
+        readControls();
+        resize();
+        initPendulums();
+        loop();
+    })();
+    </script>
+</body>
+</html>

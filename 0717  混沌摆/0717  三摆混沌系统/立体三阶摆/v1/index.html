@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>三摆三维体素混沌</title>
+    <style>
+        :root {
+            --bg: #0a0c10;
+            --surface: rgba(19,21,26,0.92);
+            --text: #e2e4e9;
+            --text-muted: #6b7080;
+            --accent: #60a5fa;
+            --border: #1f2230;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        html, body {
+            width: 100%; height: 100%; overflow: hidden;
+            background: var(--bg);
+            color: var(--text);
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+        }
+        #container {
+            width: 100vw; height: 100vh;
+        }
+        .controls {
+            position: fixed;
+            top: 12px; left: 12px;
+            z-index: 10;
+            background: var(--surface);
+            backdrop-filter: blur(12px);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 14px 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            width: 260px;
+            transition: opacity 0.25s, transform 0.25s;
+        }
+        .controls.hidden {
+            opacity: 0; pointer-events: none; transform: translateY(-6px);
+        }
+        .controls h2 {
+            font-size: 14px; font-weight: 600; letter-spacing: 0.5px;
+        }
+        .row {
+            display: flex; align-items: center; gap: 10px;
+        }
+        .row label {
+            font-size: 12px; color: var(--text-muted);
+            white-space: nowrap; min-width: 56px;
+        }
+        .row .val {
+            font-size: 12px; color: var(--accent);
+            font-family: monospace; min-width: 40px; text-align: right;
+        }
+        input[type="number"] {
+            background: #1a1d26; border: 1px solid #2a2d3a; border-radius: 4px;
+            color: var(--text); font-size: 12px; font-family: monospace;
+            padding: 4px 6px; width: 80px; outline: none;
+        }
+        input[type="number"]:focus { border-color: var(--accent); }
+        input[type="range"] {
+            -webkit-appearance: none; appearance: none; flex: 1;
+            height: 4px; background: #2a2d3a; border-radius: 2px; outline: none; cursor: pointer;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none; appearance: none;
+            width: 14px; height: 14px; background: var(--accent); border-radius: 50%; cursor: pointer;
+        }
+        .btns { display: flex; gap: 8px; margin-top: 2px; }
+        .btns.two-btn button { flex: 1; }
+        button {
+            padding: 8px 12px; border: none; border-radius: 6px;
+            font-size: 12px; font-weight: 600; cursor: pointer; font-family: inherit;
+        }
+        .btn-primary { background: var(--accent); color: #0a0c10; flex: 1; }
+        .btn-secondary { background: #2a2d3a; color: var(--text); flex: 1; }
+        .btn-full { background: #2d1f3a; border: 1px solid #a78bfa; color: #d8b4fe; flex: 1; }
+        .mode-tag {
+            font-size: 11px; color: var(--text-muted); padding: 4px 8px;
+            background: #1a1d26; border-radius: 4px; text-align: center;
+        }
+        .hint {
+            font-size: 11px; color: var(--text-muted); line-height: 1.5;
+        }
+        .hotkey-hint {
+            position: fixed; bottom: 10px; right: 14px; z-index: 10;
+            font-size: 11px; color: rgba(255,255,255,0.25); pointer-events: none;
+            transition: opacity 0.25s;
+        }
+        .hotkey-hint.hidden { opacity: 0; }
+    </style>
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+        }
+    }
+    </script>
+</head>
+<body>
+    <div id="container"></div>
+    <div class="controls" id="controls">
+        <h2>三摆三维体素混沌</h2>
+        <div class="row">
+            <label>x 差</label>
+            <input type="number" id="dX" value="0.15" step="any">
+            <span class="val" id="vX">°</span>
+        </div>
+        <div class="row">
+            <label>y 差</label>
+            <input type="number" id="dY" value="0.15" step="any">
+            <span class="val" id="vY">°</span>
+        </div>
+        <div class="row">
+            <label>z 差</label>
+            <input type="number" id="dZ" value="0.15" step="any">
+            <span class="val" id="vZ">°</span>
+        </div>
+        <div class="row">
+            <label>重力</label>
+            <input type="range" id="gravity" min="1" max="20" value="9.8" step="0.1">
+            <span class="val" id="vG">9.8</span>
+        </div>
+        <div class="btns">
+            <button class="btn-primary" id="btnToggle">暂停</button>
+            <button class="btn-secondary" id="btnReset">重置</button>
+        </div>
+        <div class="btns two-btn">
+            <button class="btn-full" id="btnFull">全角度覆盖</button>
+        </div>
+        <div class="mode-tag" id="modeTag">通道：全彩 (按 0/1/2/3 切换)</div>
+        <div class="hint">64000 个体素，每个是一个三摆。θ₁→R，θ₂→G，θ₃→B。鼠标拖拽旋转，滚轮缩放。</div>
+    </div>
+    <div class="hotkey-hint" id="hotkeyHint">按 H 键隐藏/显示面板</div>
+
+    <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    const NX = 40, NY = 40, NZ = 40;
+    const COUNT = NX * NY * NZ;
+    const CENTER_X = (NX - 1) / 2;
+    const CENTER_Y = (NY - 1) / 2;
+    const CENTER_Z = (NZ - 1) / 2;
+
+    let g = 9.8;
+    let dXdeg = 0.15, dYdeg = 0.15, dZdeg = 0.15;
+    let running = true;
+    let fullAngleMode = false;
+    let channelMode = 0; // 0=全彩, 1=R, 2=G, 3=B
+
+    // States: [t1, t2, t3, w1, w2, w3] × COUNT
+    const states = new Float64Array(COUNT * 6);
+    const initStates = new Float64Array(COUNT * 3);
+
+    function idx(x, y, z) { return z * NY * NX + y * NX + x; }
+
+    function initPendulums() {
+        const dx = dXdeg * Math.PI / 180;
+        const dy = dYdeg * Math.PI / 180;
+        const dz = dZdeg * Math.PI / 180;
+        for (let z = 0; z < NZ; z++) {
+            for (let y = 0; y < NY; y++) {
+                for (let x = 0; x < NX; x++) {
+                    const i = idx(x, y, z);
+                    const i6 = i * 6;
+                    let t1, t2, t3;
+                    if (fullAngleMode) {
+                        t1 = -Math.PI + (x / (NX - 1)) * (2 * Math.PI);
+                        t2 = -Math.PI + (y / (NY - 1)) * (2 * Math.PI);
+                        t3 = -Math.PI + (z / (NZ - 1)) * (2 * Math.PI);
+                    } else {
+                        t1 = (x - CENTER_X) * dx;
+                        t2 = (y - CENTER_Y) * dy;
+                        t3 = (z - CENTER_Z) * dz;
+                    }
+                    states[i6 + 0] = t1;
+                    states[i6 + 1] = t2;
+                    states[i6 + 2] = t3;
+                    states[i6 + 3] = 0;
+                    states[i6 + 4] = 0;
+                    states[i6 + 5] = 0;
+                    initStates[i * 3 + 0] = t1;
+                    initStates[i * 3 + 1] = t2;
+                    initStates[i * 3 + 2] = t3;
+                }
+            }
+        }
+    }
+
+    function resetPendulums() {
+        for (let i = 0; i < COUNT; i++) {
+            const i6 = i * 6;
+            states[i6 + 0] = initStates[i * 3 + 0];
+            states[i6 + 1] = initStates[i * 3 + 1];
+            states[i6 + 2] = initStates[i * 3 + 2];
+            states[i6 + 3] = 0;
+            states[i6 + 4] = 0;
+            states[i6 + 5] = 0;
+        }
+    }
+
+    // Solve M*a = F for 3x3 symmetric positive-definite M
+    // M = [a,b,c; b,e,f; c,f,i]
+    function solve3x3(a, b, c, e, f, i, p, q, r) {
+        const m1 = b / a;
+        e -= m1 * b; f -= m1 * c; q -= m1 * p;
+        const m2 = c / a;
+        f -= m2 * b; i -= m2 * c; r -= m2 * p;
+        const m3 = f / e;
+        i -= m3 * f; r -= m3 * q;
+        const az = r / i;
+        const ay = (q - f * az) / e;
+        const ax = (p - b * ay - c * az) / a;
+        return [ax, ay, az];
+    }
+
+    function getAccel(t1, t2, t3, w1, w2, w3) {
+        const c12 = Math.cos(t1 - t2);
+        const c13 = Math.cos(t1 - t3);
+        const c23 = Math.cos(t2 - t3);
+        const s12 = Math.sin(t1 - t2);
+        const s13 = Math.sin(t1 - t3);
+        const s23 = Math.sin(t2 - t3);
+
+        const M11 = 3;
+        const M12 = 2 * c12;
+        const M13 = c13;
+        const M22 = 2;
+        const M23 = c23;
+        const M33 = 1;
+
+        const F1 = -2 * w2 * w2 * s12 - w3 * w3 * s13 - 3 * g * Math.sin(t1);
+        const F2 = w1 * w1 * s12 - w3 * w3 * s23 - 2 * g * Math.sin(t2);
+        const F3 = w1 * w1 * s13 + w2 * w2 * s23 - g * Math.sin(t3);
+
+        return solve3x3(M11, M12, M13, M22, M23, M33, F1, F2, F3);
+    }
+
+    function stepRK4(i, dt) {
+        const i6 = i * 6;
+        let t1 = states[i6 + 0], t2 = states[i6 + 1], t3 = states[i6 + 2];
+        let w1 = states[i6 + 3], w2 = states[i6 + 4], w3 = states[i6 + 5];
+
+        // k1
+        const [a1_1, a2_1, a3_1] = getAccel(t1, t2, t3, w1, w2, w3);
+
+        // k2
+        const t1_2 = t1 + w1 * dt * 0.5;
+        const t2_2 = t2 + w2 * dt * 0.5;
+        const t3_2 = t3 + w3 * dt * 0.5;
+        const w1_2 = w1 + a1_1 * dt * 0.5;
+        const w2_2 = w2 + a2_1 * dt * 0.5;
+        const w3_2 = w3 + a3_1 * dt * 0.5;
+        const [a1_2, a2_2, a3_2] = getAccel(t1_2, t2_2, t3_2, w1_2, w2_2, w3_2);
+
+        // k3
+        const t1_3 = t1 + w1_2 * dt * 0.5;
+        const t2_3 = t2 + w2_2 * dt * 0.5;
+        const t3_3 = t3 + w3_2 * dt * 0.5;
+        const w1_3 = w1 + a1_2 * dt * 0.5;
+        const w2_3 = w2 + a2_2 * dt * 0.5;
+        const w3_3 = w3 + a3_2 * dt * 0.5;
+        const [a1_3, a2_3, a3_3] = getAccel(t1_3, t2_3, t3_3, w1_3, w2_3, w3_3);
+
+        // k4
+        const t1_4 = t1 + w1_3 * dt;
+        const t2_4 = t2 + w2_3 * dt;
+        const t3_4 = t3 + w3_3 * dt;
+        const w1_4 = w1 + a1_3 * dt;
+        const w2_4 = w2 + a2_3 * dt;
+        const w3_4 = w3 + a3_3 * dt;
+        const [a1_4, a2_4, a3_4] = getAccel(t1_4, t2_4, t3_4, w1_4, w2_4, w3_4);
+
+        states[i6 + 0] += (w1 + 2 * w1_2 + 2 * w1_3 + w1_4) * dt / 6;
+        states[i6 + 1] += (w2 + 2 * w2_2 + 2 * w2_3 + w2_4) * dt / 6;
+        states[i6 + 2] += (w3 + 2 * w3_2 + 2 * w3_3 + w3_4) * dt / 6;
+        states[i6 + 3] += (a1_1 + 2 * a1_2 + 2 * a1_3 + a1_4) * dt / 6;
+        states[i6 + 4] += (a2_1 + 2 * a2_2 + 2 * a2_3 + a2_4) * dt / 6;
+        states[i6 + 5] += (a3_1 + 2 * a3_2 + 2 * a3_3 + a3_4) * dt / 6;
+    }
+
+    function updatePhysics(dt) {
+        if (!running) return;
+        for (let i = 0; i < COUNT; i++) {
+            stepRK4(i, dt);
+        }
+    }
+
+    // Three.js setup
+    const container = document.getElementById('container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0a0c10);
+
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+    camera.position.set(45, 35, 55);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: false });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.05;
+    controls.autoRotate = true;
+    controls.autoRotateSpeed = 0.5;
+
+    // InstancedMesh
+    const geometry = new THREE.BoxGeometry(0.85, 0.85, 0.85);
+    const material = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const mesh = new THREE.InstancedMesh(geometry, material, COUNT);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+
+    const dummy = new THREE.Object3D();
+    const color = new THREE.Color();
+
+    // Set positions once
+    for (let z = 0; z < NZ; z++) {
+        for (let y = 0; y < NY; y++) {
+            for (let x = 0; x < NX; x++) {
+                const i = idx(x, y, z);
+                dummy.position.set(x - CENTER_X, y - CENTER_Y, z - CENTER_Z);
+                dummy.updateMatrix();
+                mesh.setMatrixAt(i, dummy.matrix);
+            }
+        }
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    scene.add(mesh);
+
+    function updateColors() {
+        const ca = mesh.instanceColor ? mesh.instanceColor.array : null;
+        if (!ca) return;
+        for (let i = 0; i < COUNT; i++) {
+            const i6 = i * 6;
+            const t1 = states[i6 + 0];
+            const t2 = states[i6 + 1];
+            const t3 = states[i6 + 2];
+            let r = (t1 + Math.PI) / (2 * Math.PI);
+            let gr = (t2 + Math.PI) / (2 * Math.PI);
+            let b = (t3 + Math.PI) / (2 * Math.PI);
+            if (channelMode === 1) { gr = 0; b = 0; }
+            else if (channelMode === 2) { r = 0; b = 0; }
+            else if (channelMode === 3) { r = 0; gr = 0; }
+            ca[i * 3 + 0] = r;
+            ca[i * 3 + 1] = gr;
+            ca[i * 3 + 2] = b;
+        }
+        mesh.instanceColor.needsUpdate = true;
+    }
+
+    // Initialize instanceColor
+    const colors = new Float32Array(COUNT * 3);
+    mesh.geometry.setAttribute('color', new THREE.InstancedBufferAttribute(colors, 3));
+    mesh.instanceColor = new THREE.InstancedBufferAttribute(colors, 3);
+
+    // UI
+    const els = {
+        dX: document.getElementById('dX'),
+        dY: document.getElementById('dY'),
+        dZ: document.getElementById('dZ'),
+        gravity: document.getElementById('gravity'),
+        vX: document.getElementById('vX'),
+        vY: document.getElementById('vY'),
+        vZ: document.getElementById('vZ'),
+        vG: document.getElementById('vG'),
+        btnToggle: document.getElementById('btnToggle'),
+        btnReset: document.getElementById('btnReset'),
+        btnFull: document.getElementById('btnFull'),
+        modeTag: document.getElementById('modeTag'),
+        controls: document.getElementById('controls'),
+        hotkeyHint: document.getElementById('hotkeyHint'),
+    };
+
+    const modeNames = ['全彩', '仅 R (θ₁)', '仅 G (θ₂)', '仅 B (θ₃)'];
+
+    function readControls() {
+        dXdeg = parseFloat(els.dX.value) || 0;
+        dYdeg = parseFloat(els.dY.value) || 0;
+        dZdeg = parseFloat(els.dZ.value) || 0;
+        g = parseFloat(els.gravity.value);
+        els.vX.textContent = dXdeg.toFixed(2) + '°';
+        els.vY.textContent = dYdeg.toFixed(2) + '°';
+        els.vZ.textContent = dZdeg.toFixed(2) + '°';
+        els.vG.textContent = g.toFixed(1);
+    }
+
+    els.dX.addEventListener('change', () => { readControls(); initPendulums(); });
+    els.dY.addEventListener('change', () => { readControls(); initPendulums(); });
+    els.dZ.addEventListener('change', () => { readControls(); initPendulums(); });
+    els.gravity.addEventListener('input', () => { readControls(); });
+
+    els.btnToggle.addEventListener('click', () => {
+        running = !running;
+        els.btnToggle.textContent = running ? '暂停' : '继续';
+    });
+
+    els.btnReset.addEventListener('click', resetPendulums);
+
+    els.btnFull.addEventListener('click', () => {
+        fullAngleMode = !fullAngleMode;
+        els.btnFull.textContent = fullAngleMode ? '返回参数模式' : '全角度覆盖';
+        els.dX.disabled = fullAngleMode;
+        els.dY.disabled = fullAngleMode;
+        els.dZ.disabled = fullAngleMode;
+        els.dX.parentElement.style.opacity = fullAngleMode ? '0.35' : '1';
+        els.dY.parentElement.style.opacity = fullAngleMode ? '0.35' : '1';
+        els.dZ.parentElement.style.opacity = fullAngleMode ? '0.35' : '1';
+        initPendulums();
+    });
+
+    let uiVisible = true;
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'h' || e.key === 'H') {
+            uiVisible = !uiVisible;
+            els.controls.classList.toggle('hidden', !uiVisible);
+            els.hotkeyHint.classList.toggle('hidden', !uiVisible);
+        } else if (e.key >= '0' && e.key <= '3') {
+            channelMode = parseInt(e.key);
+            els.modeTag.textContent = '通道：' + modeNames[channelMode] + ' (按 0/1/2/3 切换)';
+        }
+    });
+
+    window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // Init
+    readControls();
+    initPendulums();
+
+    // Animation loop
+    const clock = new THREE.Clock();
+    function animate() {
+        requestAnimationFrame(animate);
+        const dt = 0.025;
+        updatePhysics(dt);
+        updateColors();
+        controls.update();
+        renderer.render(scene, camera);
+    }
+    animate();
+    </script>
+</body>
+</html>

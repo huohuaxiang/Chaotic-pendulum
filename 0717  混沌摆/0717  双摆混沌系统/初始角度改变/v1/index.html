@@ -1,0 +1,705 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>双摆模拟器</title>
+    <style>
+        :root {
+            --bg: #0f1115;
+            --surface: #181a20;
+            --surface-light: #1f222a;
+            --text: #e8e9ec;
+            --text-muted: #8b8f98;
+            --accent: #60a5fa;
+            --accent-2: #f87171;
+            --border: #2a2d35;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: var(--bg);
+            color: var(--text);
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+            min-height: 100vh;
+            overflow-x: hidden;
+            font-size: 7px;
+        }
+        .header {
+            padding: 10px 16px;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+        .header h1 {
+            font-size: 10px;
+            font-weight: 600;
+            letter-spacing: 0.25px;
+        }
+        .header .subtitle {
+            font-size: 7px;
+            color: var(--text-muted);
+            margin-left: 6px;
+        }
+        .main {
+            display: grid;
+            grid-template-columns: 140px 1fr;
+            gap: 1px;
+            background: var(--border);
+            min-height: calc(100vh - 33px);
+        }
+        .panel {
+            background: var(--surface);
+            padding: 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .panel-section {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+        .panel-section h3 {
+            font-size: 6px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: var(--text-muted);
+            font-weight: 600;
+        }
+        .control {
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+        }
+        .control label {
+            font-size: 7px;
+            display: flex;
+            justify-content: space-between;
+            color: var(--text);
+        }
+        .control .value {
+            color: var(--accent);
+            font-family: 'SF Mono', Monaco, monospace;
+            font-size: 6px;
+        }
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 2px;
+            background: var(--surface-light);
+            border-radius: 1px;
+            outline: none;
+            cursor: pointer;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 7px;
+            height: 7px;
+            background: var(--accent);
+            border-radius: 50%;
+            cursor: pointer;
+            transition: transform 0.15s;
+        }
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.2);
+        }
+        .buttons {
+            display: flex;
+            gap: 4px;
+            margin-top: 2px;
+        }
+        button {
+            flex: 1;
+            padding: 5px 8px;
+            border: none;
+            border-radius: 3px;
+            font-size: 7px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+            font-family: inherit;
+        }
+        .btn-primary {
+            background: var(--accent);
+            color: #0f1115;
+        }
+        .btn-primary:hover { background: #93c5fd; }
+        .btn-secondary {
+            background: var(--surface-light);
+            color: var(--text);
+        }
+        .btn-secondary:hover { background: #2a2d35; }
+        .readout {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 4px;
+            margin-top: 2px;
+        }
+        .readout-item {
+            background: var(--surface-light);
+            padding: 5px 6px;
+            border-radius: 3px;
+            font-size: 6px;
+        }
+        .readout-item .label {
+            color: var(--text-muted);
+            margin-bottom: 1px;
+        }
+        .readout-item .num {
+            font-family: 'SF Mono', Monaco, monospace;
+            font-size: 8px;
+            font-weight: 600;
+        }
+        .readout-item .num.a1 { color: var(--accent); }
+        .readout-item .num.a2 { color: var(--accent-2); }
+
+        .workspace {
+            background: var(--bg);
+            display: grid;
+            grid-template-rows: 1fr 140px;
+            gap: 1px;
+        }
+        .sim-area {
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 10px;
+        }
+        #pendulumCanvas {
+            max-width: 100%;
+            max-height: 100%;
+        }
+        .charts {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1px;
+            background: var(--border);
+        }
+        .chart-box {
+            background: var(--bg);
+            padding: 8px 10px;
+            display: flex;
+            flex-direction: column;
+        }
+        .chart-box h4 {
+            font-size: 6px;
+            color: var(--text-muted);
+            margin-bottom: 4px;
+            font-weight: 600;
+            letter-spacing: 0.25px;
+        }
+        .chart-box canvas {
+            flex: 1;
+            width: 100%;
+            height: 100%;
+        }
+
+        .sim-overlay {
+            position: absolute;
+            top: 8px;
+            right: 10px;
+            display: flex;
+            gap: 4px;
+        }
+        .badge {
+            background: rgba(24,26,32,0.85);
+            backdrop-filter: blur(8px);
+            padding: 3px 6px;
+            border-radius: 10px;
+            font-size: 6px;
+            border: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            gap: 3px;
+        }
+        .badge .dot {
+            width: 4px;
+            height: 4px;
+            border-radius: 50%;
+        }
+        .badge .dot.a1 { background: var(--accent); }
+        .badge .dot.a2 { background: var(--accent-2); }
+
+        @media (max-width: 640px) {
+            .main {
+                grid-template-columns: 1fr;
+                grid-template-rows: auto 1fr;
+            }
+            .panel {
+                padding: 14px;
+                gap: 12px;
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                gap: 10px;
+            }
+            .panel-section {
+                gap: 8px;
+            }
+            .panel-section h3 {
+                font-size: 10px;
+            }
+            .control label {
+                font-size: 11px;
+            }
+            .control .value {
+                font-size: 10px;
+            }
+            button {
+                font-size: 12px;
+                padding: 8px 12px;
+            }
+            .readout-item .num {
+                font-size: 14px;
+            }
+            .workspace {
+                grid-template-rows: 1fr 180px;
+            }
+            .sim-area {
+                padding: 8px;
+            }
+            .chart-box h4 {
+                font-size: 10px;
+            }
+            .badge {
+                font-size: 10px;
+                padding: 4px 8px;
+            }
+            .header h1 {
+                font-size: 14px;
+            }
+            .header .subtitle {
+                font-size: 10px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div style="display:flex;align-items:center;">
+            <h1>双摆模拟器</h1>
+            <span class="subtitle">Double Pendulum Simulation</span>
+        </div>
+    </div>
+    <div class="main">
+        <div class="panel">
+            <div class="panel-section">
+                <h3>初始条件</h3>
+                <div class="control">
+                    <label>摆1初始角度 <span class="value" id="v-t1">90°</span></label>
+                    <input type="range" id="theta1" min="-180" max="180" value="90" step="1">
+                </div>
+                <div class="control">
+                    <label>摆2初始角度 <span class="value" id="v-t2">90°</span></label>
+                    <input type="range" id="theta2" min="-180" max="180" value="90" step="1">
+                </div>
+            </div>
+
+            <div class="panel-section">
+                <h3>物理参数</h3>
+                <div class="control">
+                    <label>摆长1 <span class="value" id="v-l1">1.0 m</span></label>
+                    <input type="range" id="len1" min="0.2" max="2.0" value="1.0" step="0.05">
+                </div>
+                <div class="control">
+                    <label>摆长2 <span class="value" id="v-l2">1.0 m</span></label>
+                    <input type="range" id="len2" min="0.2" max="2.0" value="1.0" step="0.05">
+                </div>
+                <div class="control">
+                    <label>质量1 <span class="value" id="v-m1">1.0 kg</span></label>
+                    <input type="range" id="mass1" min="0.1" max="5.0" value="1.0" step="0.1">
+                </div>
+                <div class="control">
+                    <label>质量2 <span class="value" id="v-m2">1.0 kg</span></label>
+                    <input type="range" id="mass2" min="0.1" max="5.0" value="1.0" step="0.1">
+                </div>
+                <div class="control">
+                    <label>重力 <span class="value" id="v-g">9.8 m/s²</span></label>
+                    <input type="range" id="gravity" min="1" max="20" value="9.8" step="0.1">
+                </div>
+            </div>
+
+            <div class="panel-section">
+                <h3>控制</h3>
+                <div class="buttons">
+                    <button class="btn-primary" id="btnStart">开始</button>
+                    <button class="btn-secondary" id="btnReset">重置</button>
+                </div>
+            </div>
+
+            <div class="panel-section">
+                <h3>实时数据</h3>
+                <div class="readout">
+                    <div class="readout-item">
+                        <div class="label">θ₁</div>
+                        <div class="num a1" id="r-t1">90.0°</div>
+                    </div>
+                    <div class="readout-item">
+                        <div class="label">θ₂</div>
+                        <div class="num a2" id="r-t2">90.0°</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="workspace">
+            <div class="sim-area">
+                <canvas id="pendulumCanvas" width="350" height="250"></canvas>
+                <div class="sim-overlay">
+                    <div class="badge"><span class="dot a1"></span>θ₁</div>
+                    <div class="badge"><span class="dot a2"></span>θ₂</div>
+                </div>
+            </div>
+            <div class="charts">
+                <div class="chart-box">
+                    <h4>角度随时间变化</h4>
+                    <canvas id="timeChart" width="200" height="100"></canvas>
+                </div>
+                <div class="chart-box">
+                    <h4>相图 (θ₁ vs θ₂)</h4>
+                    <canvas id="phaseChart" width="200" height="100"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    (() => {
+        let g = 9.8;
+        let L1 = 1.0, L2 = 1.0;
+        let m1 = 1.0, m2 = 1.0;
+        let theta1 = Math.PI / 2, theta2 = Math.PI / 2;
+        let omega1 = 0, omega2 = 0;
+        let t = 0;
+        let running = false;
+        let animId = null;
+        const MAX_POINTS = 800;
+        const history = [];
+
+        const pCV = document.getElementById('pendulumCanvas');
+        const pCtx = pCV.getContext('2d');
+        const tCV = document.getElementById('timeChart');
+        const tCtx = tCV.getContext('2d');
+        const phCV = document.getElementById('phaseChart');
+        const phCtx = phCV.getContext('2d');
+
+        const els = {
+            theta1: document.getElementById('theta1'),
+            theta2: document.getElementById('theta2'),
+            len1: document.getElementById('len1'),
+            len2: document.getElementById('len2'),
+            mass1: document.getElementById('mass1'),
+            mass2: document.getElementById('mass2'),
+            gravity: document.getElementById('gravity'),
+            v_t1: document.getElementById('v-t1'),
+            v_t2: document.getElementById('v-t2'),
+            v_l1: document.getElementById('v-l1'),
+            v_l2: document.getElementById('v-l2'),
+            v_m1: document.getElementById('v-m1'),
+            v_m2: document.getElementById('v-m2'),
+            v_g: document.getElementById('v-g'),
+            r_t1: document.getElementById('r-t1'),
+            r_t2: document.getElementById('r-t2'),
+            btnStart: document.getElementById('btnStart'),
+            btnReset: document.getElementById('btnReset'),
+        };
+
+        function toRad(deg) { return deg * Math.PI / 180; }
+        function toDeg(rad) { return rad * 180 / Math.PI; }
+        function fmt(n, d=1) { return n.toFixed(d); }
+
+        function readControls() {
+            theta1 = toRad(parseFloat(els.theta1.value));
+            theta2 = toRad(parseFloat(els.theta2.value));
+            L1 = parseFloat(els.len1.value);
+            L2 = parseFloat(els.len2.value);
+            m1 = parseFloat(els.mass1.value);
+            m2 = parseFloat(els.mass2.value);
+            g = parseFloat(els.gravity.value);
+        }
+
+        function updateLabels() {
+            els.v_t1.textContent = fmt(parseFloat(els.theta1.value), 0) + '°';
+            els.v_t2.textContent = fmt(parseFloat(els.theta2.value), 0) + '°';
+            els.v_l1.textContent = fmt(L1, 2) + ' m';
+            els.v_l2.textContent = fmt(L2, 2) + ' m';
+            els.v_m1.textContent = fmt(m1, 1) + ' kg';
+            els.v_m2.textContent = fmt(m2, 1) + ' kg';
+            els.v_g.textContent = fmt(g, 1) + ' m/s²';
+            els.r_t1.textContent = fmt(toDeg(theta1), 1) + '°';
+            els.r_t2.textContent = fmt(toDeg(theta2), 1) + '°';
+        }
+
+        function derivatives(s) {
+            const [th1, th2, w1, w2] = s;
+            const d1 = (m1 + m2) * L1;
+            const d2 = m2 * L2 * Math.cos(th1 - th2);
+            const d3 = m2 * L1 * Math.cos(th1 - th2);
+            const d4 = m2 * L2;
+            const f1 = -(m2 * L2 * w2 * w2 * Math.sin(th1 - th2)) - (m1 + m2) * g * Math.sin(th1);
+            const f2 = (m2 * L1 * w1 * w1 * Math.sin(th1 - th2)) - (m2 * g * Math.sin(th2));
+            const det = d1 * d4 - d2 * d3;
+            const a1 = (f1 * d4 - f2 * d2) / det;
+            const a2 = (d1 * f2 - d3 * f1) / det;
+            return [w1, w2, a1, a2];
+        }
+
+        function rk4Step(dt) {
+            const s = [theta1, theta2, omega1, omega2];
+            const k1 = derivatives(s);
+            const k2 = derivatives(s.map((v, i) => v + k1[i] * dt / 2));
+            const k3 = derivatives(s.map((v, i) => v + k2[i] * dt / 2));
+            const k4 = derivatives(s.map((v, i) => v + k3[i] * dt));
+            const ns = s.map((v, i) => v + (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]) * dt / 6);
+            [theta1, theta2, omega1, omega2] = ns;
+            t += dt;
+        }
+
+        function scaleForCanvas() {
+            const totalLen = L1 + L2;
+            const margin = 30;
+            const availW = pCV.width - margin * 2;
+            const availH = pCV.height - margin * 2;
+            const scale = Math.min(availW / (totalLen * 2.2), availH / (totalLen * 2.2));
+            return { scale, cx: pCV.width / 2, cy: margin + 10 };
+        }
+
+        function drawPendulum() {
+            const { scale, cx, cy } = scaleForCanvas();
+            const x1 = cx + L1 * scale * Math.sin(theta1);
+            const y1 = cy + L1 * scale * Math.cos(theta1);
+            const x2 = x1 + L2 * scale * Math.sin(theta2);
+            const y2 = y1 + L2 * scale * Math.cos(theta2);
+
+            pCtx.clearRect(0, 0, pCV.width, pCV.height);
+
+            if (history.length > 1) {
+                pCtx.beginPath();
+                for (let i = Math.max(0, history.length - 120); i < history.length; i++) {
+                    const hi = history[i];
+                    const hx1 = cx + L1 * scale * Math.sin(hi.t1);
+                    const hy1 = cy + L1 * scale * Math.cos(hi.t1);
+                    const hx2 = hx1 + L2 * scale * Math.sin(hi.t2);
+                    const hy2 = hy1 + L2 * scale * Math.cos(hi.t2);
+                    if (i === Math.max(0, history.length - 120)) pCtx.moveTo(hx2, hy2);
+                    else pCtx.lineTo(hx2, hy2);
+                }
+                pCtx.strokeStyle = 'rgba(248,113,113,0.25)';
+                pCtx.lineWidth = 1;
+                pCtx.stroke();
+            }
+
+            pCtx.beginPath();
+            pCtx.moveTo(cx, cy);
+            pCtx.lineTo(x1, y1);
+            pCtx.strokeStyle = 'rgba(96,165,250,0.7)';
+            pCtx.lineWidth = 2;
+            pCtx.stroke();
+
+            pCtx.beginPath();
+            pCtx.moveTo(x1, y1);
+            pCtx.lineTo(x2, y2);
+            pCtx.strokeStyle = 'rgba(248,113,113,0.7)';
+            pCtx.lineWidth = 2;
+            pCtx.stroke();
+
+            pCtx.beginPath();
+            pCtx.arc(cx, cy, 3, 0, Math.PI * 2);
+            pCtx.fillStyle = '#e8e9ec';
+            pCtx.fill();
+
+            const r1 = 4 + m1 * 2;
+            pCtx.beginPath();
+            pCtx.arc(x1, y1, r1, 0, Math.PI * 2);
+            pCtx.fillStyle = '#60a5fa';
+            pCtx.fill();
+            pCtx.strokeStyle = 'rgba(96,165,250,0.3)';
+            pCtx.lineWidth = 4;
+            pCtx.stroke();
+
+            const r2 = 4 + m2 * 2;
+            pCtx.beginPath();
+            pCtx.arc(x2, y2, r2, 0, Math.PI * 2);
+            pCtx.fillStyle = '#f87171';
+            pCtx.fill();
+            pCtx.strokeStyle = 'rgba(248,113,113,0.3)';
+            pCtx.lineWidth = 4;
+            pCtx.stroke();
+        }
+
+        function drawTimeChart() {
+            const w = tCV.width, h = tCV.height;
+            const pad = { top: 5, right: 5, bottom: 10, left: 18 };
+            const gw = w - pad.left - pad.right;
+            const gh = h - pad.top - pad.bottom;
+
+            tCtx.clearRect(0, 0, w, h);
+
+            tCtx.strokeStyle = 'rgba(255,255,255,0.06)';
+            tCtx.lineWidth = 1;
+            for (let i = 0; i <= 4; i++) {
+                const y = pad.top + gh * i / 4;
+                tCtx.beginPath(); tCtx.moveTo(pad.left, y); tCtx.lineTo(w - pad.right, y); tCtx.stroke();
+            }
+
+            if (history.length < 2) return;
+
+            const yMap = v => pad.top + gh * (0.5 - v / (Math.PI * 2));
+            const tMin = history[0].t;
+            const tMax = history[history.length - 1].t;
+            const tRange = Math.max(tMax - tMin, 0.001);
+            const xMap = ti => pad.left + gw * (ti - tMin) / tRange;
+
+            tCtx.beginPath();
+            for (let i = 0; i < history.length; i++) {
+                const hi = history[i];
+                const x = xMap(hi.t);
+                const y = yMap(hi.t1);
+                if (i === 0) tCtx.moveTo(x, y); else tCtx.lineTo(x, y);
+            }
+            tCtx.strokeStyle = '#60a5fa';
+            tCtx.lineWidth = 1;
+            tCtx.stroke();
+
+            tCtx.beginPath();
+            for (let i = 0; i < history.length; i++) {
+                const hi = history[i];
+                const x = xMap(hi.t);
+                const y = yMap(hi.t2);
+                if (i === 0) tCtx.moveTo(x, y); else tCtx.lineTo(x, y);
+            }
+            tCtx.strokeStyle = '#f87171';
+            tCtx.lineWidth = 1;
+            tCtx.stroke();
+
+            tCtx.fillStyle = 'rgba(255,255,255,0.25)';
+            tCtx.font = '5px monospace';
+            tCtx.textAlign = 'right';
+            tCtx.fillText('180°', pad.left - 3, pad.top + 2);
+            tCtx.fillText('0°', pad.left - 3, pad.top + gh / 2 + 2);
+            tCtx.fillText('-180°', pad.left - 3, pad.top + gh + 2);
+        }
+
+        function drawPhaseChart() {
+            const w = phCV.width, h = phCV.height;
+            const pad = { top: 5, right: 5, bottom: 10, left: 18 };
+            const gw = w - pad.left - pad.right;
+            const gh = h - pad.top - pad.bottom;
+
+            phCtx.clearRect(0, 0, w, h);
+
+            phCtx.strokeStyle = 'rgba(255,255,255,0.06)';
+            phCtx.lineWidth = 1;
+            phCtx.beginPath(); phCtx.moveTo(pad.left + gw / 2, pad.top); phCtx.lineTo(pad.left + gw / 2, h - pad.bottom); phCtx.stroke();
+            phCtx.beginPath(); phCtx.moveTo(pad.left, pad.top + gh / 2); phCtx.lineTo(w - pad.right, pad.top + gh / 2); phCtx.stroke();
+
+            if (history.length < 2) return;
+
+            const xMap = v => pad.left + gw * (0.5 + v / (Math.PI * 2));
+            const yMap = v => pad.top + gh * (0.5 - v / (Math.PI * 2));
+
+            const start = Math.max(0, history.length - MAX_POINTS);
+            for (let i = start; i < history.length - 1; i++) {
+                const hi = history[i];
+                const hi2 = history[i + 1];
+                const alpha = (i - start) / (history.length - start);
+                phCtx.beginPath();
+                phCtx.moveTo(xMap(hi.t1), yMap(hi.t2));
+                phCtx.lineTo(xMap(hi2.t1), yMap(hi2.t2));
+                phCtx.strokeStyle = `rgba(167,139,250,${0.3 + alpha * 0.7})`;
+                phCtx.lineWidth = 1;
+                phCtx.stroke();
+            }
+
+            const last = history[history.length - 1];
+            phCtx.beginPath();
+            phCtx.arc(xMap(last.t1), yMap(last.t2), 2, 0, Math.PI * 2);
+            phCtx.fillStyle = '#a78bfa';
+            phCtx.fill();
+
+            phCtx.fillStyle = 'rgba(255,255,255,0.25)';
+            phCtx.font = '5px monospace';
+            phCtx.textAlign = 'center';
+            phCtx.fillText('θ₁', pad.left + gw / 2, h - 2);
+            phCtx.textAlign = 'right';
+            phCtx.fillText('θ₂', pad.left - 2, pad.top + gh / 2 + 2);
+        }
+
+        function step() {
+            const dt = 0.015;
+            for (let i = 0; i < 3; i++) rk4Step(dt / 3);
+            history.push({ t: t, t1: theta1, t2: theta2 });
+            if (history.length > MAX_POINTS) history.shift();
+            updateLabels();
+            drawPendulum();
+            drawTimeChart();
+            drawPhaseChart();
+        }
+
+        function loop() {
+            if (!running) return;
+            step();
+            animId = requestAnimationFrame(loop);
+        }
+
+        els.btnStart.addEventListener('click', () => {
+            running = !running;
+            els.btnStart.textContent = running ? '暂停' : '继续';
+            if (running) loop();
+        });
+
+        els.btnReset.addEventListener('click', () => {
+            running = false;
+            els.btnStart.textContent = '开始';
+            if (animId) cancelAnimationFrame(animId);
+            omega1 = 0; omega2 = 0; t = 0;
+            history.length = 0;
+            readControls();
+            updateLabels();
+            drawPendulum();
+            drawTimeChart();
+            drawPhaseChart();
+        });
+
+        ['theta1', 'theta2', 'len1', 'len2', 'mass1', 'mass2', 'gravity'].forEach(id => {
+            els[id].addEventListener('input', () => {
+                if (!running) {
+                    readControls();
+                    updateLabels();
+                    drawPendulum();
+                }
+            });
+        });
+
+        function resizeCanvases() {
+            const dpr = window.devicePixelRatio || 1;
+            const containers = [
+                { cv: pCV, w: pCV.parentElement.clientWidth - 20, h: pCV.parentElement.clientHeight - 20 },
+                { cv: tCV, w: tCV.parentElement.clientWidth - 20, h: tCV.parentElement.clientHeight - 20 },
+                { cv: phCV, w: phCV.parentElement.clientWidth - 20, h: phCV.parentElement.clientHeight - 20 },
+            ];
+            containers.forEach(({ cv, w, h }) => {
+                cv.width = w * dpr;
+                cv.height = h * dpr;
+                cv.style.width = w + 'px';
+                cv.style.height = h + 'px';
+                cv.getContext('2d').scale(dpr, dpr);
+            });
+            drawPendulum();
+            drawTimeChart();
+            drawPhaseChart();
+        }
+
+        window.addEventListener('resize', resizeCanvases);
+
+        readControls();
+        resizeCanvases();
+        updateLabels();
+        drawPendulum();
+    })();
+    </script>
+</body>
+</html>

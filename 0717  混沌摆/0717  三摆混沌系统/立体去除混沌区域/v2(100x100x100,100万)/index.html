@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>三摆三维体素混沌</title>
+    <style>
+        :root {
+            --bg: #0a0c10;
+            --surface: rgba(19,21,26,0.92);
+            --text: #e2e4e9;
+            --text-muted: #6b7080;
+            --accent: #60a5fa;
+            --border: #1f2230;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        html, body {
+            width: 100%; height: 100%; overflow: hidden;
+            background: var(--bg);
+            color: var(--text);
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+        }
+        #container { width: 100vw; height: 100vh; }
+        .controls {
+            position: fixed;
+            top: 12px; left: 12px;
+            z-index: 10;
+            background: var(--surface);
+            backdrop-filter: blur(12px);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 14px 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            width: 260px;
+            transition: opacity 0.25s, transform 0.25s;
+        }
+        .controls.hidden { opacity: 0; pointer-events: none; transform: translateY(-6px); }
+        .controls h2 { font-size: 14px; font-weight: 600; letter-spacing: 0.5px; }
+        .row { display: flex; align-items: center; gap: 10px; }
+        .row label { font-size: 12px; color: var(--text-muted); white-space: nowrap; min-width: 56px; }
+        .row .val { font-size: 12px; color: var(--accent); font-family: monospace; min-width: 40px; text-align: right; }
+        input[type="number"] {
+            background: #1a1d26; border: 1px solid #2a2d3a; border-radius: 4px;
+            color: var(--text); font-size: 12px; font-family: monospace;
+            padding: 4px 6px; width: 80px; outline: none;
+        }
+        input[type="number"]:focus { border-color: var(--accent); }
+        input[type="range"] {
+            -webkit-appearance: none; appearance: none; flex: 1;
+            height: 4px; background: #2a2d3a; border-radius: 2px; outline: none; cursor: pointer;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none; appearance: none;
+            width: 14px; height: 14px; background: var(--accent); border-radius: 50%; cursor: pointer;
+        }
+        .btns { display: flex; gap: 8px; margin-top: 2px; }
+        .btns.two-btn button { flex: 1; }
+        button {
+            padding: 8px 12px; border: none; border-radius: 6px;
+            font-size: 12px; font-weight: 600; cursor: pointer; font-family: inherit;
+        }
+        .btn-primary { background: var(--accent); color: #0a0c10; flex: 1; }
+        .btn-secondary { background: #2a2d3a; color: var(--text); flex: 1; }
+        .btn-full { background: #2d1f3a; border: 1px solid #a78bfa; color: #d8b4fe; flex: 1; }
+        .btn-dominant { background: #1a1a2e; border: 1px solid #3a2d5a; color: #c4b5fd; flex: 1; }
+        .btn-dominant.active { background: #8b5cf6; color: #fff; border-color: #8b5cf6; }
+        .btn-slice { background: #2a1a1a; border: 1px solid #5a2d2d; color: #fca5a5; flex: 1; }
+        .btn-view { background: #2a2a1a; border: 1px solid #5a5a2d; color: #fde047; flex: 1; }
+        .btn-view.active { background: #eab308; color: #0a0c10; border-color: #eab308; }
+        .mode-tag {
+            font-size: 11px; color: var(--text-muted); padding: 4px 8px;
+            background: #1a1d26; border-radius: 4px; text-align: center;
+        }
+        .hint { font-size: 11px; color: var(--text-muted); line-height: 1.5; }
+        .hotkey-hint {
+            position: fixed; bottom: 10px; right: 14px; z-index: 10;
+            font-size: 11px; color: rgba(255,255,255,0.25); pointer-events: none;
+            transition: opacity 0.25s;
+        }
+        .hotkey-hint.hidden { opacity: 0; }
+    </style>
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+        }
+    }
+    </script>
+</head>
+<body>
+    <div id="container"></div>
+    <div class="controls" id="controls">
+        <h2>三摆三维体素混沌</h2>
+        <div class="row">
+            <label>x 差</label>
+            <input type="number" id="dX" value="0.15" step="any">
+            <span class="val" id="vX">°</span>
+        </div>
+        <div class="row">
+            <label>y 差</label>
+            <input type="number" id="dY" value="0.15" step="any">
+            <span class="val" id="vY">°</span>
+        </div>
+        <div class="row">
+            <label>z 差</label>
+            <input type="number" id="dZ" value="0.15" step="any">
+            <span class="val" id="vZ">°</span>
+        </div>
+        <div class="row">
+            <label>重力</label>
+            <input type="range" id="gravity" min="1" max="20" value="9.8" step="0.1">
+            <span class="val" id="vG">9.8</span>
+        </div>
+        <div class="btns">
+            <button class="btn-primary" id="btnToggle">暂停</button>
+            <button class="btn-secondary" id="btnReset">重置</button>
+        </div>
+        <div class="btns two-btn">
+            <button class="btn-full" id="btnFull">全角度覆盖</button>
+            <button class="btn-view" id="btnView">视图：实时角度</button>
+        </div>
+        <div class="btns two-btn">
+            <button class="btn-dominant" id="btnDominant">色相过滤：关闭</button>
+            <button class="btn-slice" id="btnSlice">切片：关闭</button>
+        </div>
+        <div class="row" id="sliceRow">
+            <label>切片位置</label>
+            <input type="range" id="slicePos" min="0" max="99" value="50" step="1">
+            <span class="val" id="vSlice">50</span>
+        </div>
+        <div class="hint">1000000 个体素（100×100×100）。实时视图：θ₁→色相，θ₂→亮度，θ₃→饱和度。翻转热力图：白色=稳定区，红→蓝=翻转时间由短到长。鼠标拖拽旋转，滚轮缩放。按 H 隐藏面板。</div>
+    </div>
+    <div class="hotkey-hint" id="hotkeyHint">按 H 键隐藏/显示面板</div>
+
+    <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    const NX = 100, NY = 100, NZ = 100;
+    const COUNT = NX * NY * NZ;
+    const CX = (NX - 1) / 2, CY = (NY - 1) / 2, CZ = (NZ - 1) / 2;
+
+    let g = 9.8;
+    let dXdeg = 0.15, dYdeg = 0.15, dZdeg = 0.15;
+    let running = true;
+    let fullAngleMode = false;
+    let hueFilterMode = 0;
+    const filterNames = ['关闭', '红色', '橙色', '黄色', '绿色', '青色', '蓝色', '紫色'];
+    const filterCenters = [null, 0, 30, 60, 120, 180, 240, 300];
+    const FILTER_RANGE = 25;
+    let sliceMode = 0;
+    let slicePos = 5;
+    let viewMode = 0; // 0 = real-time HSL, 1 = time-to-first-flip heatmap
+    let simTime = 0;
+
+    const states = new Float64Array(COUNT * 6);
+    const initStates = new Float64Array(COUNT * 3);
+    const coordsX = new Uint8Array(COUNT);
+    const coordsY = new Uint8Array(COUNT);
+    const coordsZ = new Uint8Array(COUNT);
+    const hasFlipped = new Uint8Array(COUNT);
+    const flipTime = new Float32Array(COUNT);
+
+    function idx(x, y, z) { return z * NY * NX + y * NX + x; }
+
+    function initCoords() {
+        for (let z = 0; z < NZ; z++) {
+            for (let y = 0; y < NY; y++) {
+                for (let x = 0; x < NX; x++) {
+                    const i = idx(x, y, z);
+                    coordsX[i] = x; coordsY[i] = y; coordsZ[i] = z;
+                }
+            }
+        }
+    }
+
+    function initPendulums() {
+        const dx = dXdeg * Math.PI / 180;
+        const dy = dYdeg * Math.PI / 180;
+        const dz = dZdeg * Math.PI / 180;
+        for (let z = 0; z < NZ; z++) {
+            for (let y = 0; y < NY; y++) {
+                for (let x = 0; x < NX; x++) {
+                    const i = idx(x, y, z);
+                    const i6 = i * 6;
+                    let t1, t2, t3;
+                    if (fullAngleMode) {
+                        t1 = -Math.PI + (x / (NX - 1)) * (2 * Math.PI);
+                        t2 = -Math.PI + (y / (NY - 1)) * (2 * Math.PI);
+                        t3 = -Math.PI + (z / (NZ - 1)) * (2 * Math.PI);
+                    } else {
+                        t1 = (x - CX) * dx;
+                        t2 = (y - CY) * dy;
+                        t3 = (z - CZ) * dz;
+                    }
+                    states[i6 + 0] = t1; states[i6 + 1] = t2; states[i6 + 2] = t3;
+                    states[i6 + 3] = 0; states[i6 + 4] = 0; states[i6 + 5] = 0;
+                    initStates[i * 3 + 0] = t1;
+                    initStates[i * 3 + 1] = t2;
+                    initStates[i * 3 + 2] = t3;
+                    hasFlipped[i] = 0;
+                    flipTime[i] = Infinity;
+                }
+            }
+        }
+    }
+
+    function resetPendulums() {
+        simTime = 0;
+        for (let i = 0; i < COUNT; i++) {
+            const i6 = i * 6;
+            states[i6 + 0] = initStates[i * 3 + 0];
+            states[i6 + 1] = initStates[i * 3 + 1];
+            states[i6 + 2] = initStates[i * 3 + 2];
+            states[i6 + 3] = 0; states[i6 + 4] = 0; states[i6 + 5] = 0;
+            hasFlipped[i] = 0;
+            flipTime[i] = Infinity;
+        }
+    }
+
+    // Fast polynomial approximations for sin/cos to avoid heavy Math.* calls at scale
+    function fastSin(x) {
+        const T = 6.283185307179586;
+        let r = x - Math.floor(x / T) * T;
+        if (r < 0) r += T;
+        if (r > 3.141592653589793) r -= T;
+        const x2 = r * r;
+        return r * (1 - x2 * (0.16666667 - x2 * (0.00833333 - x2 * 0.00019841)));
+    }
+    function fastCos(x) {
+        return fastSin(x + 1.5707963267948966);
+    }
+
+    function updatePhysics(dt) {
+        if (!running) return;
+        simTime += dt;
+        const halfDt = dt * 0.5;
+
+        for (let i = 0; i < COUNT; i++) {
+            const i6 = i * 6;
+            let t1 = states[i6], t2 = states[i6 + 1], t3 = states[i6 + 2];
+            let w1 = states[i6 + 3], w2 = states[i6 + 4], w3 = states[i6 + 5];
+
+            // ---- k1 ----
+            let c12 = fastCos(t1 - t2), c13 = fastCos(t1 - t3), c23 = fastCos(t2 - t3);
+            let s12 = fastSin(t1 - t2), s13 = fastSin(t1 - t3), s23 = fastSin(t2 - t3);
+            let M11 = 3, M12 = 2 * c12, M13 = c13, M22 = 2, M23 = c23, M33 = 1;
+            let F1 = -2 * w2 * w2 * s12 - w3 * w3 * s13 - 3 * g * fastSin(t1);
+            let F2 = w1 * w1 * s12 - w3 * w3 * s23 - 2 * g * fastSin(t2);
+            let F3 = w1 * w1 * s13 + w2 * w2 * s23 - g * fastSin(t3);
+            let m1 = M12 / M11;
+            M22 -= m1 * M12; M23 -= m1 * M13; F2 -= m1 * F1;
+            let m2 = M13 / M11;
+            M23 -= m2 * M12; M33 -= m2 * M13; F3 -= m2 * F1;
+            let m3 = M23 / M22;
+            M33 -= m3 * M23; F3 -= m3 * F2;
+            let a3_1 = F3 / M33;
+            let a2_1 = (F2 - M23 * a3_1) / M22;
+            let a1_1 = (F1 - M12 * a2_1 - M13 * a3_1) / M11;
+
+            // ---- k2 ----
+            let t1_2 = t1 + w1 * halfDt, t2_2 = t2 + w2 * halfDt, t3_2 = t3 + w3 * halfDt;
+            let w1_2 = w1 + a1_1 * halfDt, w2_2 = w2 + a2_1 * halfDt, w3_2 = w3 + a3_1 * halfDt;
+            c12 = fastCos(t1_2 - t2_2); c13 = fastCos(t1_2 - t3_2); c23 = fastCos(t2_2 - t3_2);
+            s12 = fastSin(t1_2 - t2_2); s13 = fastSin(t1_2 - t3_2); s23 = fastSin(t2_2 - t3_2);
+            M11 = 3; M12 = 2 * c12; M13 = c13; M22 = 2; M23 = c23; M33 = 1;
+            F1 = -2 * w2_2 * w2_2 * s12 - w3_2 * w3_2 * s13 - 3 * g * fastSin(t1_2);
+            F2 = w1_2 * w1_2 * s12 - w3_2 * w3_2 * s23 - 2 * g * fastSin(t2_2);
+            F3 = w1_2 * w1_2 * s13 + w2_2 * w2_2 * s23 - g * fastSin(t3_2);
+            m1 = M12 / M11;
+            M22 -= m1 * M12; M23 -= m1 * M13; F2 -= m1 * F1;
+            m2 = M13 / M11;
+            M23 -= m2 * M12; M33 -= m2 * M13; F3 -= m2 * F1;
+            m3 = M23 / M22;
+            M33 -= m3 * M23; F3 -= m3 * F2;
+            let a3_2 = F3 / M33;
+            let a2_2 = (F2 - M23 * a3_2) / M22;
+            let a1_2 = (F1 - M12 * a2_2 - M13 * a3_2) / M11;
+
+            // ---- k3 ----
+            let t1_3 = t1 + w1_2 * halfDt, t2_3 = t2 + w2_2 * halfDt, t3_3 = t3 + w3_2 * halfDt;
+            let w1_3 = w1 + a1_2 * halfDt, w2_3 = w2 + a2_2 * halfDt, w3_3 = w3 + a3_2 * halfDt;
+            c12 = fastCos(t1_3 - t2_3); c13 = fastCos(t1_3 - t3_3); c23 = fastCos(t2_3 - t3_3);
+            s12 = fastSin(t1_3 - t2_3); s13 = fastSin(t1_3 - t3_3); s23 = fastSin(t2_3 - t3_3);
+            M11 = 3; M12 = 2 * c12; M13 = c13; M22 = 2; M23 = c23; M33 = 1;
+            F1 = -2 * w2_3 * w2_3 * s12 - w3_3 * w3_3 * s13 - 3 * g * fastSin(t1_3);
+            F2 = w1_3 * w1_3 * s12 - w3_3 * w3_3 * s23 - 2 * g * fastSin(t2_3);
+            F3 = w1_3 * w1_3 * s13 + w2_3 * w2_3 * s23 - g * fastSin(t3_3);
+            m1 = M12 / M11;
+            M22 -= m1 * M12; M23 -= m1 * M13; F2 -= m1 * F1;
+            m2 = M13 / M11;
+            M23 -= m2 * M12; M33 -= m2 * M13; F3 -= m2 * F1;
+            m3 = M23 / M22;
+            M33 -= m3 * M23; F3 -= m3 * F2;
+            let a3_3 = F3 / M33;
+            let a2_3 = (F2 - M23 * a3_3) / M22;
+            let a1_3 = (F1 - M12 * a2_3 - M13 * a3_3) / M11;
+
+            // ---- k4 ----
+            let t1_4 = t1 + w1_3 * dt, t2_4 = t2 + w2_3 * dt, t3_4 = t3 + w3_3 * dt;
+            let w1_4 = w1 + a1_3 * dt, w2_4 = w2 + a2_3 * dt, w3_4 = w3 + a3_3 * dt;
+            c12 = fastCos(t1_4 - t2_4); c13 = fastCos(t1_4 - t3_4); c23 = fastCos(t2_4 - t3_4);
+            s12 = fastSin(t1_4 - t2_4); s13 = fastSin(t1_4 - t3_4); s23 = fastSin(t2_4 - t3_4);
+            M11 = 3; M12 = 2 * c12; M13 = c13; M22 = 2; M23 = c23; M33 = 1;
+            F1 = -2 * w2_4 * w2_4 * s12 - w3_4 * w3_4 * s13 - 3 * g * fastSin(t1_4);
+            F2 = w1_4 * w1_4 * s12 - w3_4 * w3_4 * s23 - 2 * g * fastSin(t2_4);
+            F3 = w1_4 * w1_4 * s13 + w2_4 * w2_4 * s23 - g * fastSin(t3_4);
+            m1 = M12 / M11;
+            M22 -= m1 * M12; M23 -= m1 * M13; F2 -= m1 * F1;
+            m2 = M13 / M11;
+            M23 -= m2 * M12; M33 -= m2 * M13; F3 -= m2 * F1;
+            m3 = M23 / M22;
+            M33 -= m3 * M23; F3 -= m3 * F2;
+            let a3_4 = F3 / M33;
+            let a2_4 = (F2 - M23 * a3_4) / M22;
+            let a1_4 = (F1 - M12 * a2_4 - M13 * a3_4) / M11;
+
+            // ---- accumulate ----
+            states[i6]     += (w1 + 2 * w1_2 + 2 * w1_3 + w1_4) * dt / 6;
+            states[i6 + 1] += (w2 + 2 * w2_2 + 2 * w2_3 + w2_4) * dt / 6;
+            states[i6 + 2] += (w3 + 2 * w3_2 + 2 * w3_3 + w3_4) * dt / 6;
+            states[i6 + 3] += (a1_1 + 2 * a1_2 + 2 * a1_3 + a1_4) * dt / 6;
+            states[i6 + 4] += (a2_1 + 2 * a2_2 + 2 * a2_3 + a2_4) * dt / 6;
+            states[i6 + 5] += (a3_1 + 2 * a3_2 + 2 * a3_3 + a3_4) * dt / 6;
+
+            // Detect divergence inside physics step and reset immediately
+            if (Number.isNaN(states[i6]) || Number.isNaN(states[i6+1]) || Number.isNaN(states[i6+2]) ||
+                Number.isNaN(states[i6+3]) || Number.isNaN(states[i6+4]) || Number.isNaN(states[i6+5]) ||
+                !Number.isFinite(states[i6]) || !Number.isFinite(states[i6+1]) || !Number.isFinite(states[i6+2]) ||
+                !Number.isFinite(states[i6+3]) || !Number.isFinite(states[i6+4]) || !Number.isFinite(states[i6+5])) {
+                const i3 = i * 3;
+                states[i6]     = initStates[i3];
+                states[i6 + 1] = initStates[i3 + 1];
+                states[i6 + 2] = initStates[i3 + 2];
+                states[i6 + 3] = 0;
+                states[i6 + 4] = 0;
+                states[i6 + 5] = 0;
+                // Keep hasFlipped and flipTime so vanished voxels stay vanished
+            }
+
+            // Detect flip: net rotation angle of any rod exceeds PI (true overturn)
+            if (!hasFlipped[i]) {
+                const i3 = i * 3;
+                const dt1 = Math.abs(states[i6] - initStates[i3]);
+                const dt2 = Math.abs(states[i6 + 1] - initStates[i3 + 1]);
+                const dt3 = Math.abs(states[i6 + 2] - initStates[i3 + 2]);
+                if (dt1 >= Math.PI || dt2 >= Math.PI || dt3 >= Math.PI) {
+                    hasFlipped[i] = 1;
+                    flipTime[i] = simTime;
+                }
+            }
+
+            // Normalize angles for already-flipped voxels to prevent numerical overflow
+            if (hasFlipped[i]) {
+                states[i6] = normAngle(states[i6]);
+                states[i6 + 1] = normAngle(states[i6 + 1]);
+                states[i6 + 2] = normAngle(states[i6 + 2]);
+            }
+        }
+    }
+
+    // Normalize angle to [0, 2*PI), robust for large values
+    function normAngle(a) {
+        const T = 2 * Math.PI;
+        let r = a - Math.floor(a / T) * T;
+        if (r < 0) r += T;
+        return r;
+    }
+
+    // HSL to RGB, returns values in [0, 1]
+    function hslToRgb(h, s, l) {
+        s /= 100; l /= 100;
+        const k = n => (n + h / 30) % 12;
+        const a = s * Math.min(l, 1 - l);
+        const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+        return [f(0), f(8), f(4)];
+    }
+
+    // Heatmap color for time-to-first-flip: short time = red, long time = blue, no flip = white
+    const MAX_FLIP_TIME = 20;
+    function flipTimeToColor(t) {
+        if (!Number.isFinite(t)) return [1, 1, 1];
+        const ratio = Math.min(t / MAX_FLIP_TIME, 1);
+        const hue = (1 - ratio) * 240;
+        return hslToRgb(hue, 90, 55);
+    }
+
+    // Three.js
+    const container = document.getElementById('container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0a0c10);
+
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1500);
+    camera.position.set(85, 60, 110);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: false });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.05;
+    controls.autoRotate = true;
+    controls.autoRotateSpeed = 0.3;
+
+    const geometry = new THREE.BoxGeometry(0.98, 0.98, 0.98);
+    const material = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const mesh = new THREE.InstancedMesh(geometry, material, COUNT);
+
+    const dummy = new THREE.Object3D();
+    for (let z = 0; z < NZ; z++) {
+        for (let y = 0; y < NY; y++) {
+            for (let x = 0; x < NX; x++) {
+                const i = idx(x, y, z);
+                dummy.position.set(x - CX, y - CY, z - CZ);
+                dummy.rotation.set(0, 0, 0);
+                dummy.updateMatrix();
+                mesh.setMatrixAt(i, dummy.matrix);
+            }
+        }
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    scene.add(mesh);
+
+    const colors = new Float32Array(COUNT * 3);
+    mesh.instanceColor = new THREE.InstancedBufferAttribute(colors, 3);
+
+    let prevNeedMatrixUpdate = false;
+
+    function updateColors() {
+        const ca = mesh.instanceColor.array;
+        const needMatrixUpdate = sliceMode > 0 || hueFilterMode > 0 || viewMode === 0;
+        const forceMatrixReset = prevNeedMatrixUpdate && !needMatrixUpdate;
+        prevNeedMatrixUpdate = needMatrixUpdate;
+
+        for (let i = 0; i < COUNT; i++) {
+            const x = coordsX[i], y = coordsY[i], z = coordsZ[i];
+            let visible = true;
+            if (sliceMode === 1 && x !== slicePos) visible = false;
+            if (sliceMode === 2 && y !== slicePos) visible = false;
+            if (sliceMode === 3 && z !== slicePos) visible = false;
+
+            const i6 = i * 6;
+            let t1 = states[i6 + 0], t2 = states[i6 + 1], t3 = states[i6 + 2];
+
+            // Detect and recover from numerical divergence (NaN/Infinity)
+            if (Number.isNaN(t1) || Number.isNaN(t2) || Number.isNaN(t3) ||
+                !Number.isFinite(t1) || !Number.isFinite(t2) || !Number.isFinite(t3)) {
+                const i3 = i * 3;
+                states[i6 + 0] = initStates[i3 + 0];
+                states[i6 + 1] = initStates[i3 + 1];
+                states[i6 + 2] = initStates[i3 + 2];
+                states[i6 + 3] = 0; states[i6 + 4] = 0; states[i6 + 5] = 0;
+                // Keep hasFlipped and flipTime so vanished voxels stay vanished
+                t1 = states[i6 + 0]; t2 = states[i6 + 1]; t3 = states[i6 + 2];
+            }
+
+            let r, gr, b;
+            if (viewMode === 1) {
+                // Time-to-first-flip heatmap: show all voxels colored by flip time
+                [r, gr, b] = flipTimeToColor(flipTime[i]);
+            } else {
+                // Real-time angle view: hide flipped voxels, only show stable region
+                if (hasFlipped[i]) visible = false;
+
+                // Normalize angles to [0, 2*PI) before color mapping
+                const nt1 = normAngle(t1);
+                const nt2 = normAngle(t2);
+                const nt3 = normAngle(t3);
+
+                // HSL color mapping: θ₁ → hue, θ₂ → lightness, θ₃ → saturation
+                const hue = (nt1 / (2 * Math.PI)) * 360;
+                const light = 25 + (nt2 / (2 * Math.PI)) * 55;
+                const sat = 50 + (nt3 / (2 * Math.PI)) * 50;
+                [r, gr, b] = hslToRgb(hue, sat, light);
+
+                // hue filter: show voxels within target hue range
+                if (hueFilterMode > 0 && visible) {
+                    const center = filterCenters[hueFilterMode];
+                    const diff = Math.abs(hue - center);
+                    const wrapDiff = Math.min(diff, 360 - diff);
+                    if (wrapDiff > FILTER_RANGE) visible = false;
+                }
+            }
+
+            const ci = i * 3;
+            if (!visible) {
+                ca[ci] = 0; ca[ci + 1] = 0; ca[ci + 2] = 0;
+                if (needMatrixUpdate) {
+                    dummy.position.set(x - CX, y - CY, z - CZ);
+                    dummy.rotation.set(0, 0, 0);
+                    dummy.scale.set(0, 0, 0);
+                    dummy.updateMatrix();
+                    mesh.setMatrixAt(i, dummy.matrix);
+                }
+            } else {
+                ca[ci] = r; ca[ci + 1] = gr; ca[ci + 2] = b;
+                if (needMatrixUpdate || forceMatrixReset) {
+                    dummy.position.set(x - CX, y - CY, z - CZ);
+                    dummy.rotation.set(0, 0, 0);
+                    dummy.scale.set(1, 1, 1);
+                    dummy.updateMatrix();
+                    mesh.setMatrixAt(i, dummy.matrix);
+                }
+            }
+        }
+        mesh.instanceColor.needsUpdate = true;
+        if (needMatrixUpdate || forceMatrixReset) mesh.instanceMatrix.needsUpdate = true;
+    }
+
+    // UI
+    const els = {
+        dX: document.getElementById('dX'), dY: document.getElementById('dY'), dZ: document.getElementById('dZ'),
+        gravity: document.getElementById('gravity'),
+        vX: document.getElementById('vX'), vY: document.getElementById('vY'), vZ: document.getElementById('vZ'), vG: document.getElementById('vG'),
+        btnToggle: document.getElementById('btnToggle'), btnReset: document.getElementById('btnReset'),
+        btnFull: document.getElementById('btnFull'),
+        btnDominant: document.getElementById('btnDominant'), btnSlice: document.getElementById('btnSlice'),
+        btnView: document.getElementById('btnView'),
+        slicePos: document.getElementById('slicePos'), vSlice: document.getElementById('vSlice'),
+        sliceRow: document.getElementById('sliceRow'),
+        controls: document.getElementById('controls'), hotkeyHint: document.getElementById('hotkeyHint'),
+    };
+
+    const sliceNames = ['关闭', 'X 切面', 'Y 切面', 'Z 切面'];
+
+    function readControls() {
+        dXdeg = parseFloat(els.dX.value) || 0;
+        dYdeg = parseFloat(els.dY.value) || 0;
+        dZdeg = parseFloat(els.dZ.value) || 0;
+        g = parseFloat(els.gravity.value);
+        slicePos = parseInt(els.slicePos.value);
+        els.vX.textContent = dXdeg.toFixed(2) + '°';
+        els.vY.textContent = dYdeg.toFixed(2) + '°';
+        els.vZ.textContent = dZdeg.toFixed(2) + '°';
+        els.vG.textContent = g.toFixed(1);
+        els.vSlice.textContent = slicePos;
+    }
+
+    els.dX.addEventListener('change', () => { readControls(); initPendulums(); });
+    els.dY.addEventListener('change', () => { readControls(); initPendulums(); });
+    els.dZ.addEventListener('change', () => { readControls(); initPendulums(); });
+    els.gravity.addEventListener('input', readControls);
+    els.slicePos.addEventListener('input', readControls);
+
+    els.btnToggle.addEventListener('click', () => {
+        running = !running;
+        els.btnToggle.textContent = running ? '暂停' : '继续';
+    });
+    els.btnReset.addEventListener('click', resetPendulums);
+
+    els.btnFull.addEventListener('click', () => {
+        fullAngleMode = !fullAngleMode;
+        els.btnFull.textContent = fullAngleMode ? '返回参数模式' : '全角度覆盖';
+        ['dX','dY','dZ'].forEach(id => {
+            els[id].disabled = fullAngleMode;
+            els[id].parentElement.style.opacity = fullAngleMode ? '0.35' : '1';
+        });
+        initPendulums();
+    });
+
+    els.btnDominant.addEventListener('click', () => {
+        hueFilterMode = (hueFilterMode + 1) % filterNames.length;
+        els.btnDominant.textContent = '色相：' + filterNames[hueFilterMode];
+        els.btnDominant.classList.toggle('active', hueFilterMode > 0);
+    });
+
+    els.btnSlice.addEventListener('click', () => {
+        sliceMode = (sliceMode + 1) % 4;
+        els.btnSlice.textContent = sliceNames[sliceMode];
+        els.sliceRow.style.display = sliceMode > 0 ? 'flex' : 'none';
+    });
+    els.sliceRow.style.display = 'none';
+
+    els.btnView.addEventListener('click', () => {
+        viewMode = (viewMode + 1) % 2;
+        els.btnView.textContent = viewMode === 1 ? '视图：翻转热力图' : '视图：实时角度';
+        els.btnView.classList.toggle('active', viewMode === 1);
+    });
+
+    let uiVisible = true;
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'h' || e.key === 'H') {
+            uiVisible = !uiVisible;
+            els.controls.classList.toggle('hidden', !uiVisible);
+            els.hotkeyHint.classList.toggle('hidden', !uiVisible);
+        }
+    });
+
+    window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    initCoords();
+    readControls();
+    initPendulums();
+
+    // Adaptive physics: skip frames if CPU can't keep up at 1M voxels
+    let physicsSkip = 1;
+    let frameCount = 0;
+    let lastTime = performance.now();
+    let fpsDisplay = null;
+
+    function animate() {
+        requestAnimationFrame(animate);
+        const now = performance.now();
+        const delta = now - lastTime;
+        lastTime = now;
+        frameCount++;
+
+        if (frameCount % physicsSkip === 0) {
+            updatePhysics(0.025 * physicsSkip);
+        }
+        updateColors();
+        controls.update();
+        renderer.render(scene, camera);
+
+        // Auto-tune: if frame time > 50ms, slow down physics; if < 30ms, speed up
+        if (delta > 55 && physicsSkip < 16) physicsSkip++;
+        else if (delta < 28 && physicsSkip > 1) physicsSkip--;
+
+        if (!fpsDisplay) {
+            fpsDisplay = document.createElement('div');
+            fpsDisplay.style.cssText = 'position:fixed;bottom:10px;left:12px;z-index:20;font-size:11px;color:rgba(255,255,255,0.4);font-family:monospace;';
+            document.body.appendChild(fpsDisplay);
+        }
+        if (frameCount % 15 === 0) {
+            const fps = Math.round(1000 / delta);
+            fpsDisplay.textContent = `FPS:${fps} 物理跳过:${physicsSkip}帧`;
+        }
+    }
+    animate();
+    </script>
+</body>
+</html>

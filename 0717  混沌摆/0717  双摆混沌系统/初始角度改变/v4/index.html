@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>50×50 双摆像素阵列</title>
+    <style>
+        :root {
+            --bg: #0a0c10;
+            --surface: rgba(19,21,26,0.92);
+            --text: #e2e4e9;
+            --text-muted: #6b7080;
+            --accent: #60a5fa;
+            --border: #1f2230;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        html, body {
+            width: 100%; height: 100%; overflow: hidden;
+            background: var(--bg);
+            color: var(--text);
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+        }
+        #canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+        }
+        .controls {
+            position: fixed;
+            top: 12px; left: 12px;
+            z-index: 10;
+            background: var(--surface);
+            backdrop-filter: blur(12px);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 14px 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            width: 240px;
+        }
+        .controls h2 {
+            font-size: 14px;
+            font-weight: 600;
+            letter-spacing: 0.5px;
+        }
+        .row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .row label {
+            font-size: 12px;
+            color: var(--text-muted);
+            white-space: nowrap;
+            min-width: 56px;
+        }
+        .row .val {
+            font-size: 12px;
+            color: var(--accent);
+            font-family: monospace;
+            min-width: 40px;
+            text-align: right;
+        }
+        input[type="number"] {
+            background: #1a1d26;
+            border: 1px solid #2a2d3a;
+            border-radius: 4px;
+            color: var(--text);
+            font-size: 12px;
+            font-family: monospace;
+            padding: 4px 6px;
+            width: 80px;
+            outline: none;
+        }
+        input[type="number"]:focus {
+            border-color: var(--accent);
+        }
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            flex: 1;
+            height: 4px;
+            background: #2a2d3a;
+            border-radius: 2px;
+            outline: none;
+            cursor: pointer;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 14px; height: 14px;
+            background: var(--accent);
+            border-radius: 50%;
+            cursor: pointer;
+        }
+        .btns {
+            display: flex;
+            gap: 8px;
+            margin-top: 2px;
+        }
+        button {
+            flex: 1;
+            padding: 8px 12px;
+            border: none;
+            border-radius: 6px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            font-family: inherit;
+        }
+        .btn-primary { background: var(--accent); color: #0a0c10; }
+        .btn-secondary { background: #2a2d3a; color: var(--text); }
+        .hint {
+            font-size: 11px;
+            color: var(--text-muted);
+            line-height: 1.5;
+        }
+        .legend {
+            display: flex;
+            gap: 12px;
+            font-size: 11px;
+            color: var(--text-muted);
+        }
+        .legend span { display: flex; align-items: center; gap: 4px; }
+        .dot { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+    </style>
+</head>
+<body>
+    <canvas id="canvas" width="50" height="50"></canvas>
+    <div class="controls">
+        <h2>50×50 双摆像素阵列</h2>
+        <div class="row">
+            <label>行差</label>
+            <input type="number" id="dRow" value="0.2" step="any">
+            <span class="val" id="vRow">°</span>
+        </div>
+        <div class="row">
+            <label>列差</label>
+            <input type="number" id="dCol" value="0.2" step="any">
+            <span class="val" id="vCol">°</span>
+        </div>
+        <div class="row">
+            <label>摆长</label>
+            <input type="range" id="len" min="0.2" max="1.2" value="0.6" step="0.05">
+            <span class="val" id="vLen">0.6</span>
+        </div>
+        <div class="row">
+            <label>质量</label>
+            <input type="range" id="mass" min="0.2" max="2" value="1" step="0.1">
+            <span class="val" id="vMass">1.0</span>
+        </div>
+        <div class="btns">
+            <button class="btn-primary" id="btnToggle">暂停</button>
+            <button class="btn-secondary" id="btnReset">重置</button>
+        </div>
+        <div class="legend">
+            <span><span class="dot" style="background:#ff6b6b"></span>θ₁ 决定色相</span>
+            <span><span class="dot" style="background:#a0a0a0"></span>θ₂ 决定亮度</span>
+        </div>
+        <div class="hint">2500 个双摆，每个像素代表一个双摆。颜色实时反映两个摆的角度——θ₁ 控制色相，θ₂ 控制亮度。随着时间推移，原本相近的颜色会迅速分化，混沌一目了然。</div>
+    </div>
+
+    <script>
+    (() => {
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d', { alpha: false });
+        const ROWS = 50, COLS = 50;
+        const g = 9.8;
+        let L = 0.6, m = 1.0;
+        let dRowDeg = 0.2, dColDeg = 0.2;
+        let running = true;
+
+        const imgData = ctx.createImageData(COLS, ROWS);
+        const pixels = imgData.data;
+
+        // HSL to RGB
+        function hslToRgb(h, s, l) {
+            s /= 100; l /= 100;
+            const k = n => (n + h / 30) % 12;
+            const a = s * Math.min(l, 1 - l);
+            const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+            return [f(0) * 255, f(8) * 255, f(4) * 255];
+        }
+
+        function angleToColor(t1, t2) {
+            const hue = ((t1 + Math.PI) / (2 * Math.PI)) * 360;
+            const light = 25 + ((t2 + Math.PI) / (2 * Math.PI)) * 55;
+            return hslToRgb(hue, 95, light);
+        }
+
+        class DoublePendulum {
+            constructor(t1, t2) {
+                this.t1 = t1; this.t2 = t2;
+                this.w1 = 0; this.w2 = 0;
+                this.initT1 = t1; this.initT2 = t2;
+            }
+            reset() {
+                this.t1 = this.initT1; this.t2 = this.initT2;
+                this.w1 = 0; this.w2 = 0;
+            }
+            step(dt) {
+                const s = [this.t1, this.t2, this.w1, this.w2];
+                const [th1, th2, w1, w2] = s;
+                const cos = Math.cos(th1 - th2);
+                const sin = Math.sin(th1 - th2);
+                const d1 = 2 * m * L;
+                const d2 = m * L * cos;
+                const d4 = m * L;
+                const f1 = -(m * L * w2 * w2 * sin) - (2 * m) * g * Math.sin(th1);
+                const f2 = (m * L * w1 * w1 * sin) - (m * g * Math.sin(th2));
+                const det = d1 * d4 - d2 * d2;
+                const a1 = (f1 * d4 - f2 * d2) / det;
+                const a2 = (d1 * f2 - d2 * f1) / det;
+
+                const k1 = [w1, w2, a1, a2];
+                const s2 = [s[0]+k1[0]*dt*0.5, s[1]+k1[1]*dt*0.5, s[2]+k1[2]*dt*0.5, s[3]+k1[3]*dt*0.5];
+                const [t1_2, t2_2, w1_2, w2_2] = s2;
+                const cos2 = Math.cos(t1_2 - t2_2);
+                const sin2 = Math.sin(t1_2 - t2_2);
+                const f1_2 = -(m * L * w2_2 * w2_2 * sin2) - (2 * m) * g * Math.sin(t1_2);
+                const f2_2 = (m * L * w1_2 * w1_2 * sin2) - (m * g * Math.sin(t2_2));
+                const det2 = d1 * d4 - (m*L*cos2)*(m*L*cos2);
+                const a1_2 = (f1_2 * d4 - f2_2 * (m*L*cos2)) / det2;
+                const a2_2 = (d1 * f2_2 - (m*L*cos2) * f1_2) / det2;
+                const k2 = [w1_2, w2_2, a1_2, a2_2];
+
+                const s3 = [s[0]+k2[0]*dt*0.5, s[1]+k2[1]*dt*0.5, s[2]+k2[2]*dt*0.5, s[3]+k2[3]*dt*0.5];
+                const [t1_3, t2_3, w1_3, w2_3] = s3;
+                const cos3 = Math.cos(t1_3 - t2_3);
+                const sin3 = Math.sin(t1_3 - t2_3);
+                const f1_3 = -(m * L * w2_3 * w2_3 * sin3) - (2 * m) * g * Math.sin(t1_3);
+                const f2_3 = (m * L * w1_3 * w1_3 * sin3) - (m * g * Math.sin(t2_3));
+                const det3 = d1 * d4 - (m*L*cos3)*(m*L*cos3);
+                const a1_3 = (f1_3 * d4 - f2_3 * (m*L*cos3)) / det3;
+                const a2_3 = (d1 * f2_3 - (m*L*cos3) * f1_3) / det3;
+                const k3 = [w1_3, w2_3, a1_3, a2_3];
+
+                const s4 = [s[0]+k3[0]*dt, s[1]+k3[1]*dt, s[2]+k3[2]*dt, s[3]+k3[3]*dt];
+                const [t1_4, t2_4, w1_4, w2_4] = s4;
+                const cos4 = Math.cos(t1_4 - t2_4);
+                const sin4 = Math.sin(t1_4 - t2_4);
+                const f1_4 = -(m * L * w2_4 * w2_4 * sin4) - (2 * m) * g * Math.sin(t1_4);
+                const f2_4 = (m * L * w1_4 * w1_4 * sin4) - (m * g * Math.sin(t2_4));
+                const det4 = d1 * d4 - (m*L*cos4)*(m*L*cos4);
+                const a1_4 = (f1_4 * d4 - f2_4 * (m*L*cos4)) / det4;
+                const a2_4 = (d1 * f2_4 - (m*L*cos4) * f1_4) / det4;
+                const k4 = [w1_4, w2_4, a1_4, a2_4];
+
+                this.t1 += (k1[0] + 2*k2[0] + 2*k3[0] + k4[0]) * dt / 6;
+                this.t2 += (k1[1] + 2*k2[1] + 2*k3[1] + k4[1]) * dt / 6;
+                this.w1 += (k1[2] + 2*k2[2] + 2*k3[2] + k4[2]) * dt / 6;
+                this.w2 += (k1[3] + 2*k2[3] + 2*k3[3] + k4[3]) * dt / 6;
+            }
+        }
+
+        let pendulums = [];
+
+        function initPendulums() {
+            pendulums = [];
+            const dRow = dRowDeg * Math.PI / 180;
+            const dCol = dColDeg * Math.PI / 180;
+            const centerR = Math.floor(ROWS / 2);
+            const centerC = Math.floor(COLS / 2);
+            for (let r = 0; r < ROWS; r++) {
+                const row = [];
+                for (let c = 0; c < COLS; c++) {
+                    row.push(new DoublePendulum((r - centerR) * dRow, (c - centerC) * dCol));
+                }
+                pendulums.push(row);
+            }
+        }
+
+        function draw() {
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    const p = pendulums[r][c];
+                    const [R, G, B] = angleToColor(p.t1, p.t2);
+                    const idx = (r * COLS + c) * 4;
+                    pixels[idx] = R;
+                    pixels[idx + 1] = G;
+                    pixels[idx + 2] = B;
+                    pixels[idx + 3] = 255;
+                }
+            }
+            ctx.putImageData(imgData, 0, 0);
+        }
+
+        function update() {
+            if (!running) return;
+            const dt = 0.025;
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    pendulums[r][c].step(dt);
+                }
+            }
+        }
+
+        function loop() {
+            update();
+            draw();
+            requestAnimationFrame(loop);
+        }
+
+        const els = {
+            dRow: document.getElementById('dRow'),
+            dCol: document.getElementById('dCol'),
+            len: document.getElementById('len'),
+            mass: document.getElementById('mass'),
+            vRow: document.getElementById('vRow'),
+            vCol: document.getElementById('vCol'),
+            vLen: document.getElementById('vLen'),
+            vMass: document.getElementById('vMass'),
+            btnToggle: document.getElementById('btnToggle'),
+            btnReset: document.getElementById('btnReset'),
+        };
+
+        function readControls() {
+            dRowDeg = parseFloat(els.dRow.value);
+            dColDeg = parseFloat(els.dCol.value);
+            L = parseFloat(els.len.value);
+            m = parseFloat(els.mass.value);
+            els.vRow.textContent = dRowDeg.toFixed(1) + '°';
+            els.vCol.textContent = dColDeg.toFixed(1) + '°';
+            els.vLen.textContent = L.toFixed(2);
+            els.vMass.textContent = m.toFixed(1);
+        }
+
+        els.dRow.addEventListener('change', () => { readControls(); initPendulums(); });
+        els.dCol.addEventListener('change', () => { readControls(); initPendulums(); });
+        els.len.addEventListener('input', () => { readControls(); });
+        els.mass.addEventListener('input', () => { readControls(); });
+
+        els.btnToggle.addEventListener('click', () => {
+            running = !running;
+            els.btnToggle.textContent = running ? '暂停' : '继续';
+        });
+
+        els.btnReset.addEventListener('click', () => {
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    pendulums[r][c].reset();
+                }
+            }
+        });
+
+        readControls();
+        initPendulums();
+        loop();
+    })();
+    </script>
+</body>
+</html>

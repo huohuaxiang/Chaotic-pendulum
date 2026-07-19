@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>300×300 三阶摆切片像素阵列</title>
+    <style>
+        :root {
+            --bg: #0a0c10;
+            --surface: rgba(19,21,26,0.92);
+            --text: #e2e4e9;
+            --text-muted: #6b7080;
+            --accent: #60a5fa;
+            --border: #1f2230;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        html, body {
+            width: 100%; height: 100%; overflow: hidden;
+            background: var(--bg);
+            color: var(--text);
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+        }
+        #canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+        }
+        .controls {
+            position: fixed;
+            top: 12px; left: 12px;
+            z-index: 10;
+            background: var(--surface);
+            backdrop-filter: blur(12px);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 14px 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            width: 260px;
+            transition: opacity 0.25s, transform 0.25s;
+        }
+        .controls.hidden {
+            opacity: 0;
+            pointer-events: none;
+            transform: translateY(-6px);
+        }
+        .hotkey-hint {
+            position: fixed;
+            bottom: 10px; right: 14px;
+            z-index: 10;
+            font-size: 11px;
+            color: rgba(255,255,255,0.25);
+            pointer-events: none;
+            transition: opacity 0.25s;
+        }
+        .hotkey-hint.hidden { opacity: 0; }
+        .controls h2 {
+            font-size: 14px;
+            font-weight: 600;
+            letter-spacing: 0.5px;
+        }
+        .row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .row label {
+            font-size: 12px;
+            color: var(--text-muted);
+            white-space: nowrap;
+            min-width: 56px;
+        }
+        .row .val {
+            font-size: 12px;
+            color: var(--accent);
+            font-family: monospace;
+            min-width: 48px;
+            text-align: right;
+        }
+        input[type="number"] {
+            background: #1a1d26;
+            border: 1px solid #2a2d3a;
+            border-radius: 4px;
+            color: var(--text);
+            font-size: 12px;
+            font-family: monospace;
+            padding: 4px 6px;
+            width: 72px;
+            outline: none;
+        }
+        input[type="number"]:focus {
+            border-color: var(--accent);
+        }
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            flex: 1;
+            height: 4px;
+            background: #2a2d3a;
+            border-radius: 2px;
+            outline: none;
+            cursor: pointer;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 14px; height: 14px;
+            background: var(--accent);
+            border-radius: 50%;
+            cursor: pointer;
+        }
+        .btns {
+            display: flex;
+            gap: 8px;
+            margin-top: 2px;
+        }
+        .btns.two-btn button { flex: 1; }
+        button {
+            padding: 8px 12px;
+            border: none;
+            border-radius: 6px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            font-family: inherit;
+        }
+        .btn-primary { background: var(--accent); color: #0a0c10; flex: 1; }
+        .btn-secondary { background: #2a2d3a; color: var(--text); flex: 1; }
+        .btn-full { background: #2d1f3a; border: 1px solid #a78bfa; color: #d8b4fe; flex: 1; }
+        .btn-filter { background: #1a2d1a; color: #86efac; border: 1px solid #2d4a2d; flex: 1; }
+        .btn-filter.active { background: #22c55e; color: #0a0c10; border-color: #22c55e; }
+        .hint {
+            font-size: 11px;
+            color: var(--text-muted);
+            line-height: 1.5;
+        }
+        .legend {
+            display: flex;
+            gap: 12px;
+            font-size: 11px;
+            color: var(--text-muted);
+        }
+        .legend span { display: flex; align-items: center; gap: 4px; }
+        .dot { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+    </style>
+</head>
+<body>
+    <canvas id="canvas" width="300" height="300"></canvas>
+    <div class="controls" id="controls">
+        <h2>300×300 三阶摆切片像素阵列</h2>
+        <div class="row">
+            <label>行差</label>
+            <input type="number" id="dRow" value="0.15" step="any">
+            <span class="val" id="vRow">°</span>
+        </div>
+        <div class="row">
+            <label>列差</label>
+            <input type="number" id="dCol" value="0.15" step="any">
+            <span class="val" id="vCol">°</span>
+        </div>
+        <div class="row">
+            <label>切片位置</label>
+            <input type="range" id="slicePos" min="0" max="59" value="30" step="1">
+            <span class="val" id="vSlice">30</span>
+        </div>
+        <div class="row">
+            <label>重力</label>
+            <input type="range" id="gravity" min="1" max="20" value="9.8" step="0.1">
+            <span class="val" id="vG">9.8</span>
+        </div>
+        <div class="btns">
+            <button class="btn-primary" id="btnToggle">暂停</button>
+            <button class="btn-secondary" id="btnReset">重置</button>
+        </div>
+        <div class="btns two-btn">
+            <button class="btn-full" id="btnFull">全角度覆盖</button>
+            <button class="btn-filter" id="btnFilter">色相过滤：关闭</button>
+        </div>
+        <div class="legend">
+            <span><span class="dot" style="background:#ff6b6b"></span>θ₁→色相</span>
+            <span><span class="dot" style="background:#a0a0a0"></span>θ₂→亮度</span>
+            <span><span class="dot" style="background:#60a5fa"></span>θ₃→饱和度</span>
+        </div>
+        <div class="hint">90000 个三阶摆切片。切片位置控制 θ₃ 初始偏移。θ₁ 决定色相，θ₂ 决定亮度，θ₃ 决定饱和度。按 H 隐藏面板。</div>
+    </div>
+    <div class="hotkey-hint" id="hotkeyHint">按 H 键隐藏/显示面板</div>
+
+    <script>
+    (() => {
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d', { alpha: false });
+        const ROWS = 300, COLS = 300;
+        const COUNT = ROWS * COLS;
+        const g = 9.8;
+        let dRowDeg = 0.15, dColDeg = 0.15;
+        let slicePos = 30;
+        let running = true;
+        let fullAngleMode = false;
+        let hueFilterMode = 0;
+        const filterNames = ['关闭', '红色', '橙色', '黄色', '绿色', '青色', '蓝色', '紫色'];
+        const filterCenters = [null, 0, 30, 60, 120, 180, 240, 300];
+        const FILTER_RANGE = 25;
+
+        const states = new Float64Array(COUNT * 6);
+        const initStates = new Float64Array(COUNT * 3);
+
+        // Fast polynomial approximations for sin/cos
+        function fastSin(x) {
+            const T = 6.283185307179586;
+            let r = x - Math.floor(x / T) * T;
+            if (r < 0) r += T;
+            if (r > 3.141592653589793) r -= T;
+            const x2 = r * r;
+            return r * (1 - x2 * (0.16666667 - x2 * (0.00833333 - x2 * 0.00019841)));
+        }
+        function fastCos(x) {
+            return fastSin(x + 1.5707963267948966);
+        }
+
+        function normAngle(a) {
+            const T = 2 * Math.PI;
+            let r = a - Math.floor(a / T) * T;
+            if (r < 0) r += T;
+            return r;
+        }
+
+        function hslToRgb(h, s, l) {
+            s /= 100; l /= 100;
+            const k = n => (n + h / 30) % 12;
+            const a = s * Math.min(l, 1 - l);
+            const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+            return [f(0) * 255, f(8) * 255, f(4) * 255];
+        }
+
+        function angleToColor(t1, t2, t3) {
+            const hue = (normAngle(t1) / (2 * Math.PI)) * 360;
+            const light = 25 + (normAngle(t2) / (2 * Math.PI)) * 55;
+            const sat = 50 + (normAngle(t3) / (2 * Math.PI)) * 50;
+            return hslToRgb(hue, sat, light);
+        }
+
+        function initPendulums() {
+            const dRow = dRowDeg * Math.PI / 180;
+            const dCol = dColDeg * Math.PI / 180;
+            const dSlice = 6 * Math.PI / 180;
+            const centerR = Math.floor(ROWS / 2);
+            const centerC = Math.floor(COLS / 2);
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    const i = r * COLS + c;
+                    const i6 = i * 6;
+                    let t1, t2, t3;
+                    if (fullAngleMode) {
+                        t1 = -Math.PI + (r / (ROWS - 1)) * (2 * Math.PI);
+                        t2 = -Math.PI + (c / (COLS - 1)) * (2 * Math.PI);
+                        t3 = (slicePos - 30) * dSlice;
+                    } else {
+                        t1 = (r - centerR) * dRow;
+                        t2 = (c - centerC) * dCol;
+                        t3 = (slicePos - 30) * dSlice;
+                    }
+                    states[i6 + 0] = t1; states[i6 + 1] = t2; states[i6 + 2] = t3;
+                    states[i6 + 3] = 0; states[i6 + 4] = 0; states[i6 + 5] = 0;
+                    initStates[i * 3 + 0] = t1;
+                    initStates[i * 3 + 1] = t2;
+                    initStates[i * 3 + 2] = t3;
+                }
+            }
+        }
+
+        function updatePhysics(dt) {
+            if (!running) return;
+            const halfDt = dt * 0.5;
+            for (let i = 0; i < COUNT; i++) {
+                const i6 = i * 6;
+                let t1 = states[i6], t2 = states[i6 + 1], t3 = states[i6 + 2];
+                let w1 = states[i6 + 3], w2 = states[i6 + 4], w3 = states[i6 + 5];
+
+                // ---- k1 ----
+                let c12 = fastCos(t1 - t2), c13 = fastCos(t1 - t3), c23 = fastCos(t2 - t3);
+                let s12 = fastSin(t1 - t2), s13 = fastSin(t1 - t3), s23 = fastSin(t2 - t3);
+                let M11 = 3, M12 = 2 * c12, M13 = c13, M22 = 2, M23 = c23, M33 = 1;
+                let F1 = -2 * w2 * w2 * s12 - w3 * w3 * s13 - 3 * g * fastSin(t1);
+                let F2 = w1 * w1 * s12 - w3 * w3 * s23 - 2 * g * fastSin(t2);
+                let F3 = w1 * w1 * s13 + w2 * w2 * s23 - g * fastSin(t3);
+                let m1 = M12 / M11;
+                M22 -= m1 * M12; M23 -= m1 * M13; F2 -= m1 * F1;
+                let m2 = M13 / M11;
+                M23 -= m2 * M12; M33 -= m2 * M13; F3 -= m2 * F1;
+                let m3 = M23 / M22;
+                M33 -= m3 * M23; F3 -= m3 * F2;
+                let a3_1 = F3 / M33;
+                let a2_1 = (F2 - M23 * a3_1) / M22;
+                let a1_1 = (F1 - M12 * a2_1 - M13 * a3_1) / M11;
+
+                // ---- k2 ----
+                let t1_2 = t1 + w1 * halfDt, t2_2 = t2 + w2 * halfDt, t3_2 = t3 + w3 * halfDt;
+                let w1_2 = w1 + a1_1 * halfDt, w2_2 = w2 + a2_1 * halfDt, w3_2 = w3 + a3_1 * halfDt;
+                c12 = fastCos(t1_2 - t2_2); c13 = fastCos(t1_2 - t3_2); c23 = fastCos(t2_2 - t3_2);
+                s12 = fastSin(t1_2 - t2_2); s13 = fastSin(t1_2 - t3_2); s23 = fastSin(t2_2 - t3_2);
+                M11 = 3; M12 = 2 * c12; M13 = c13; M22 = 2; M23 = c23; M33 = 1;
+                F1 = -2 * w2_2 * w2_2 * s12 - w3_2 * w3_2 * s13 - 3 * g * fastSin(t1_2);
+                F2 = w1_2 * w1_2 * s12 - w3_2 * w3_2 * s23 - 2 * g * fastSin(t2_2);
+                F3 = w1_2 * w1_2 * s13 + w2_2 * w2_2 * s23 - g * fastSin(t3_2);
+                m1 = M12 / M11;
+                M22 -= m1 * M12; M23 -= m1 * M13; F2 -= m1 * F1;
+                m2 = M13 / M11;
+                M23 -= m2 * M12; M33 -= m2 * M13; F3 -= m2 * F1;
+                m3 = M23 / M22;
+                M33 -= m3 * M23; F3 -= m3 * F2;
+                let a3_2 = F3 / M33;
+                let a2_2 = (F2 - M23 * a3_2) / M22;
+                let a1_2 = (F1 - M12 * a2_2 - M13 * a3_2) / M11;
+
+                // ---- k3 ----
+                let t1_3 = t1 + w1_2 * halfDt, t2_3 = t2 + w2_2 * halfDt, t3_3 = t3 + w3_2 * halfDt;
+                let w1_3 = w1 + a1_2 * halfDt, w2_3 = w2 + a2_2 * halfDt, w3_3 = w3 + a3_2 * halfDt;
+                c12 = fastCos(t1_3 - t2_3); c13 = fastCos(t1_3 - t3_3); c23 = fastCos(t2_3 - t3_3);
+                s12 = fastSin(t1_3 - t2_3); s13 = fastSin(t1_3 - t3_3); s23 = fastSin(t2_3 - t3_3);
+                M11 = 3; M12 = 2 * c12; M13 = c13; M22 = 2; M23 = c23; M33 = 1;
+                F1 = -2 * w2_3 * w2_3 * s12 - w3_3 * w3_3 * s13 - 3 * g * fastSin(t1_3);
+                F2 = w1_3 * w1_3 * s12 - w3_3 * w3_3 * s23 - 2 * g * fastSin(t2_3);
+                F3 = w1_3 * w1_3 * s13 + w2_3 * w2_3 * s23 - g * fastSin(t3_3);
+                m1 = M12 / M11;
+                M22 -= m1 * M12; M23 -= m1 * M13; F2 -= m1 * F1;
+                m2 = M13 / M11;
+                M23 -= m2 * M12; M33 -= m2 * M13; F3 -= m2 * F1;
+                m3 = M23 / M22;
+                M33 -= m3 * M23; F3 -= m3 * F2;
+                let a3_3 = F3 / M33;
+                let a2_3 = (F2 - M23 * a3_3) / M22;
+                let a1_3 = (F1 - M12 * a2_3 - M13 * a3_3) / M11;
+
+                // ---- k4 ----
+                let t1_4 = t1 + w1_3 * dt, t2_4 = t2 + w2_3 * dt, t3_4 = t3 + w3_3 * dt;
+                let w1_4 = w1 + a1_3 * dt, w2_4 = w2 + a2_3 * dt, w3_4 = w3 + a3_3 * dt;
+                c12 = fastCos(t1_4 - t2_4); c13 = fastCos(t1_4 - t3_4); c23 = fastCos(t2_4 - t3_4);
+                s12 = fastSin(t1_4 - t2_4); s13 = fastSin(t1_4 - t3_4); s23 = fastSin(t2_4 - t3_4);
+                M11 = 3; M12 = 2 * c12; M13 = c13; M22 = 2; M23 = c23; M33 = 1;
+                F1 = -2 * w2_4 * w2_4 * s12 - w3_4 * w3_4 * s13 - 3 * g * fastSin(t1_4);
+                F2 = w1_4 * w1_4 * s12 - w3_4 * w3_4 * s23 - 2 * g * fastSin(t2_4);
+                F3 = w1_4 * w1_4 * s13 + w2_4 * w2_4 * s23 - g * fastSin(t3_4);
+                m1 = M12 / M11;
+                M22 -= m1 * M12; M23 -= m1 * M13; F2 -= m1 * F1;
+                m2 = M13 / M11;
+                M23 -= m2 * M12; M33 -= m2 * M13; F3 -= m2 * F1;
+                m3 = M23 / M22;
+                M33 -= m3 * M23; F3 -= m3 * F2;
+                let a3_4 = F3 / M33;
+                let a2_4 = (F2 - M23 * a3_4) / M22;
+                let a1_4 = (F1 - M12 * a2_4 - M13 * a3_4) / M11;
+
+                // ---- accumulate ----
+                states[i6]     += (w1 + 2 * w1_2 + 2 * w1_3 + w1_4) * dt / 6;
+                states[i6 + 1] += (w2 + 2 * w2_2 + 2 * w2_3 + w2_4) * dt / 6;
+                states[i6 + 2] += (w3 + 2 * w3_2 + 2 * w3_3 + w3_4) * dt / 6;
+                states[i6 + 3] += (a1_1 + 2 * a1_2 + 2 * a1_3 + a1_4) * dt / 6;
+                states[i6 + 4] += (a2_1 + 2 * a2_2 + 2 * a2_3 + a2_4) * dt / 6;
+                states[i6 + 5] += (a3_1 + 2 * a3_2 + 2 * a3_3 + a3_4) * dt / 6;
+
+                // Keep angles bounded
+                states[i6]     = normAngle(states[i6]);
+                states[i6 + 1] = normAngle(states[i6 + 1]);
+                states[i6 + 2] = normAngle(states[i6 + 2]);
+
+                // Detect divergence and reset immediately
+                if (Number.isNaN(states[i6]) || Number.isNaN(states[i6+1]) || Number.isNaN(states[i6+2]) ||
+                    Number.isNaN(states[i6+3]) || Number.isNaN(states[i6+4]) || Number.isNaN(states[i6+5]) ||
+                    !Number.isFinite(states[i6]) || !Number.isFinite(states[i6+1]) || !Number.isFinite(states[i6+2]) ||
+                    !Number.isFinite(states[i6+3]) || !Number.isFinite(states[i6+4]) || !Number.isFinite(states[i6+5])) {
+                    const i3 = i * 3;
+                    states[i6]     = initStates[i3];
+                    states[i6 + 1] = initStates[i3 + 1];
+                    states[i6 + 2] = initStates[i3 + 2];
+                    states[i6 + 3] = 0;
+                    states[i6 + 4] = 0;
+                    states[i6 + 5] = 0;
+                }
+            }
+        }
+
+        const imgData = ctx.createImageData(COLS, ROWS);
+        const pixels = imgData.data;
+
+        function draw() {
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    const i = r * COLS + c;
+                    const i6 = i * 6;
+                    const [R, G, B] = angleToColor(states[i6], states[i6 + 1], states[i6 + 2]);
+                    const idx = (r * COLS + c) * 4;
+                    let visible = true;
+                    if (hueFilterMode > 0) {
+                        const hue = (normAngle(states[i6]) / (2 * Math.PI)) * 360;
+                        const center = filterCenters[hueFilterMode];
+                        const diff = Math.abs(hue - center);
+                        const wrapDiff = Math.min(diff, 360 - diff);
+                        if (wrapDiff > FILTER_RANGE) visible = false;
+                    }
+                    if (visible) {
+                        pixels[idx] = R;
+                        pixels[idx + 1] = G;
+                        pixels[idx + 2] = B;
+                        pixels[idx + 3] = 255;
+                    } else {
+                        pixels[idx] = 0;
+                        pixels[idx + 1] = 0;
+                        pixels[idx + 2] = 0;
+                        pixels[idx + 3] = 255;
+                    }
+                }
+            }
+            ctx.putImageData(imgData, 0, 0);
+        }
+
+        function loop() {
+            updatePhysics(0.025);
+            draw();
+            requestAnimationFrame(loop);
+        }
+
+        const els = {
+            dRow: document.getElementById('dRow'),
+            dCol: document.getElementById('dCol'),
+            slicePos: document.getElementById('slicePos'),
+            gravity: document.getElementById('gravity'),
+            vRow: document.getElementById('vRow'),
+            vCol: document.getElementById('vCol'),
+            vSlice: document.getElementById('vSlice'),
+            vG: document.getElementById('vG'),
+            btnToggle: document.getElementById('btnToggle'),
+            btnReset: document.getElementById('btnReset'),
+            btnFull: document.getElementById('btnFull'),
+            btnFilter: document.getElementById('btnFilter'),
+        };
+
+        function readControls() {
+            dRowDeg = parseFloat(els.dRow.value);
+            dColDeg = parseFloat(els.dCol.value);
+            slicePos = parseInt(els.slicePos.value);
+            els.vRow.textContent = dRowDeg.toFixed(2) + '°';
+            els.vCol.textContent = dColDeg.toFixed(2) + '°';
+            els.vSlice.textContent = slicePos;
+            els.vG.textContent = parseFloat(els.gravity.value).toFixed(1);
+        }
+
+        els.dRow.addEventListener('change', () => { readControls(); initPendulums(); });
+        els.dCol.addEventListener('change', () => { readControls(); initPendulums(); });
+        els.slicePos.addEventListener('input', () => { readControls(); initPendulums(); });
+        els.gravity.addEventListener('input', readControls);
+
+        els.btnToggle.addEventListener('click', () => {
+            running = !running;
+            els.btnToggle.textContent = running ? '暂停' : '继续';
+        });
+
+        els.btnFilter.addEventListener('click', () => {
+            hueFilterMode = (hueFilterMode + 1) % filterNames.length;
+            els.btnFilter.textContent = '色相：' + filterNames[hueFilterMode];
+            els.btnFilter.classList.toggle('active', hueFilterMode > 0);
+        });
+
+        els.btnReset.addEventListener('click', () => {
+            for (let i = 0; i < COUNT; i++) {
+                const i6 = i * 6;
+                states[i6 + 0] = initStates[i * 3 + 0];
+                states[i6 + 1] = initStates[i * 3 + 1];
+                states[i6 + 2] = initStates[i * 3 + 2];
+                states[i6 + 3] = 0; states[i6 + 4] = 0; states[i6 + 5] = 0;
+            }
+        });
+
+        els.btnFull.addEventListener('click', () => {
+            fullAngleMode = !fullAngleMode;
+            els.btnFull.textContent = fullAngleMode ? '返回参数模式' : '全角度覆盖';
+            els.dRow.disabled = fullAngleMode;
+            els.dCol.disabled = fullAngleMode;
+            els.dRow.parentElement.style.opacity = fullAngleMode ? '0.35' : '1';
+            els.dCol.parentElement.style.opacity = fullAngleMode ? '0.35' : '1';
+            initPendulums();
+        });
+
+        const controlsEl = document.getElementById('controls');
+        const hotkeyHint = document.getElementById('hotkeyHint');
+        let uiVisible = true;
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'h' || e.key === 'H') {
+                uiVisible = !uiVisible;
+                controlsEl.classList.toggle('hidden', !uiVisible);
+                hotkeyHint.classList.toggle('hidden', !uiVisible);
+            }
+        });
+
+        readControls();
+        initPendulums();
+        loop();
+    })();
+    </script>
+</body>
+</html>
